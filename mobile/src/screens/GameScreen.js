@@ -19,6 +19,7 @@ import { StyleSheet, View } from "react-native";
 import Text from "../AppText";
 import { useFocusEffect } from "expo-router";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
+import { setStatusBarHidden } from "expo-status-bar";
 import { ScreenView } from "../components";
 import VideoLayer from "../videoview";
 import { VideoToggle, useVideo } from "../video";
@@ -128,6 +129,8 @@ export default function GameScreen({ onExit }) {
       exitRef.current = false;
       setSession((n) => n + 1);
       applyOrientation("landscape");
+      // Full screen: hide the status bar (clock, battery, signal) while GAME is focused.
+      setStatusBarHidden(true, "fade");
       activateKeepAwakeAsync().catch(() => {});
       // GAME always shows the full screen; stash the tab crop for restore.
       prevCropRef.current = getCommittedCrop();
@@ -190,6 +193,7 @@ export default function GameScreen({ onExit }) {
       // teardown is best-effort
     }
     deactivateKeepAwake().catch(() => {});
+    setStatusBarHidden(false, "fade");
     // No unlock here: the tab we land on applies its own orientation.
   }
 
