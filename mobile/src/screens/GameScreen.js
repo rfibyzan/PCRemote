@@ -49,9 +49,11 @@ export default function GameScreen({ onExit }) {
   const navigation = useNavigation();
   const navRef = useRef(navigation);
   navRef.current = navigation;
+  // The navigation bar (gesture line) goes too; react-native-screens hides it
+  // with "swipe from the edge to show it for a moment".
   function setFullscreen(on) {
     try {
-      navRef.current?.getParent?.()?.setOptions({ statusBarHidden: on });
+      navRef.current?.getParent?.()?.setOptions({ statusBarHidden: on, navigationBarHidden: on });
     } catch {
       // not under a native stack: the imperative call below still applies
     }
