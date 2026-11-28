@@ -17,3 +17,16 @@ copies here with exactly these names.
 - EAS builds still upload them: `.easignore` (repo root, plus `mobile/.easignore`)
   repeats the `.gitignore` rules and re-includes `mobile/assets/fonts/*.otf`.
   Keep `.easignore` in sync when you change a `.gitignore`.
+
+## CI builds (GitHub Actions)
+
+`sfpro.tar.gz.enc` is these three files, tar.gz'd and AES-256 encrypted, so
+the public repo never holds the readable font. The Release workflow decrypts
+it into this folder when the `SF_FONTS_KEY` repo secret is set; without it the
+CI APK uses Roboto. To re-create it after changing the fonts:
+
+```sh
+export K=<key>   # same value as the SF_FONTS_KEY secret
+tar czf - SF-Pro-Display-Regular.otf SF-Pro-Display-Medium.otf SF-Pro-Display-Bold.otf \
+  | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:K -out sfpro.tar.gz.enc
+```
