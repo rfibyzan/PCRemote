@@ -92,7 +92,7 @@ test("capture args: ddagrab output/offsets, no mouse, hwdownload before scale, s
   eq(src, "ddagrab=output_idx=1:framerate=30:draw_mouse=0:offset_x=0:offset_y=0:video_size=2560x1440", "ddagrab source");
   const vf = args[args.indexOf("-vf") + 1];
   eq(vf, "hwdownload,format=bgra,scale=1600:900:flags=fast_bilinear,format=yuv420p", "vf");
-  assert(s.includes("-bf 0") && s.includes("-g 60") && s.endsWith("-f flv pipe:1"), "encoder/output tail kept");
+  assert(s.includes("-bf 0") && s.includes("-g 30") && s.endsWith("-f flv pipe:1"), "encoder/output tail kept");
   // Same encoder/output args as the gdigrab variant: only input + vf differ.
   const g = buildCaptureArgs({ encoder: "libx264", rect, fps: 30, kbps: 4000, maxWidth: 1600 });
   eq(args.slice(input[1] + 2), g.args.slice(g.input[1] + 2), "tail identical");
@@ -154,7 +154,7 @@ test("status label names capture + encoder", () => {
     "-f gdigrab -framerate 25 -draw_mouse 0 -offset_x -10 -offset_y 4 -video_size 100x50 -i desktop", "gdigrab input");
 });
 
-test("capture args: gdigrab monitor rect, no mouse, no B-frames, GOP 2 s, FLV out", () => {
+test("capture args: gdigrab monitor rect, no mouse, no B-frames, GOP 1 s, small VBV, FLV out", () => {
   const { args, out } = buildCaptureArgs({ encoder: "libx264", rect: { left: 1920, top: 0, w: 2560, h: 1440 }, fps: 30, kbps: 4000, maxWidth: 1600 });
   const s = args.join(" ");
   eq(out, { w: 1600, h: 900 }, "out size");
@@ -164,7 +164,8 @@ test("capture args: gdigrab monitor rect, no mouse, no B-frames, GOP 2 s, FLV ou
   assert(s.includes("-video_size 2560x1440"), "size");
   assert(s.includes("scale=1600:900"), "scale");
   assert(s.includes("-bf 0"), "no B");
-  assert(s.includes("-g 60"), "GOP");
+  assert(s.includes("-g 30"), "GOP");
+  assert(s.includes("-bufsize 400k"), "VBV ~3 frames");
   assert(s.includes("-tune zerolatency") && s.includes("-preset ultrafast"), "x264 low latency");
   assert(s.includes("-profile:v baseline"), "baseline");
   assert(s.endsWith("-f flv pipe:1"), "flv stdout");
@@ -307,10 +308,10 @@ if (hasLibx264()) {
     d.push(r.stdout);
     assert(aus.length === 150, `150 AUs, got ${aus.length}`);
     const keys = aus.map((a, n) => (a.key ? n : -1)).filter((n) => n >= 0);
-    eq(keys.slice(0, 3), [0, 60, 120], "IDR every 2 s");
+    eq(keys.slice(0, 3), [0, 30, 60], "IDR every 1 s");
     assert(aus.filter((a) => a.key).every((a) => a.config), "every keyframe carries SPS/PPS");
-    // Join mid-stream at the 2nd keyframe: must decode on its own.
-    const tail = Buffer.concat(aus.slice(60).map((a) => a.data));
+    // Join mid-stream at the 2nd keyframe (AU 30): must decode on its own.
+    const tail = Buffer.concat(aus.slice(30).map((a) => a.data));
     const dec = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "h264", "-i", "pipe:0", "-f", "null", "-"], { input: tail });
     assert(dec.status === 0 && !String(dec.stderr).trim(), `decode errors: ${String(dec.stderr)}`);
     const probe = spawnSync("ffprobe", ["-v", "error", "-show_entries", "stream=width,height,has_b_frames,profile", "-of", "json", "-f", "h264", "pipe:0"], { input: tail });

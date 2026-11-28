@@ -7,6 +7,7 @@
  */
 import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { addListener } from "./connection";
 
 const RING = 22;
@@ -99,26 +100,63 @@ export function useStreamStats() {
   }, []);
   return s;
 }
+/** Ring driven by shared values: moves on the UI thread, no React render. */
+function AnimatedDot({ x, y, shown }) {
+  const style = useAnimatedStyle(() => ({
+    opacity: shown.value ? 1 : 0,
+    transform: [{ translateX: x.value - RING / 2 }, { translateY: y.value - RING / 2 }],
+  }));
+  return <Animated.View pointerEvents="none" style={[styles.ring, styles.ringOrigin, style]} />;
+}
+
+/**
+ * Cursor ring for a stream view. Position lives in Reanimated shared values,
+ * so a moving cursor (fed per frame / per packet) never re-renders the
+ * screen that owns the hook (the whole GAME screen, gamepad overlay included).
+ */
 export function useCursor() {
-  const [pos, setPos] = useState(null);
   const posRef = useRef(null);
   const viewRef = useRef({ w: 0, h: 0 });
   const frameRef = useRef({ w: 0, h: 0 });
   const cropRef = useRef(null);
+  const sx = useSharedValue(0);
+  const sy = useSharedValue(0);
+  const shown = useSharedValue(0);
+  const lastPx = useRef({ x: NaN, y: NaN, visible: false });
+
+  // Recomputed on every sample (cheap math) so a layout or frame-size change
+  // lands with the next frame; shared values are written only on a change.
+  function place() {
+    const pos = posRef.current;
+    const v = viewRef.current;
+    let p = { x: 0, y: 0, visible: false };
+    if (pos && v.w && v.h) {
+      const f = frameRef.current;
+      p = cursorPixels(pos.x, pos.y, v.w, v.h, f.w, f.h, cropRef.current);
+    }
+    const last = lastPx.current;
+    if (p.visible !== last.visible) shown.value = p.visible ? 1 : 0;
+    if (p.visible && (Math.abs(p.x - last.x) >= 0.5 || Math.abs(p.y - last.y) >= 0.5)) {
+      sx.value = p.x;
+      sy.value = p.y;
+      lastPx.current = p;
+    } else if (p.visible !== last.visible) {
+      lastPx.current = { ...last, visible: p.visible };
+    }
+  }
 
   function push(x, y) {
     if (typeof x !== "number" || typeof y !== "number") return;
     const p = posRef.current;
-    if (p && Math.abs(p.x - x) < MOVE_EPS && Math.abs(p.y - y) < MOVE_EPS) return;
-    const n = { x, y };
-    posRef.current = n;
-    setPos(n);
+    if (!p || Math.abs(p.x - x) >= MOVE_EPS || Math.abs(p.y - y) >= MOVE_EPS) posRef.current = { x, y };
+    place();
   }
 
   useEffect(() => {
     return addListener((event) => {
       if (event.t === "cur") push(event.cx, event.cy);
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function feed(frame) {
@@ -128,13 +166,7 @@ export function useCursor() {
   }
 
   function dot() {
-    if (!pos) return null;
-    const v = viewRef.current;
-    if (!v.w || !v.h) return null;
-    const f = frameRef.current;
-    const p = cursorPixels(pos.x, pos.y, v.w, v.h, f.w, f.h, cropRef.current);
-    if (!p.visible) return null;
-    return <CursorDot x={p.x} y={p.y} />;
+    return <AnimatedDot x={sx} y={sy} shown={shown} />;
   }
 
   return {
@@ -143,6 +175,7 @@ export function useCursor() {
     viewRef,
     setCrop: (c) => {
       cropRef.current = c;
+      place();
     },
   };
 }
@@ -157,4 +190,5 @@ const styles = StyleSheet.create({
     borderColor: "#7c7aff",
     backgroundColor: "transparent",
   },
+  ringOrigin: { left: 0, top: 0 },
 });

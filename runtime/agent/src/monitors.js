@@ -1,13 +1,14 @@
 import koffi from "koffi";
 import { CURSOR_IDS, shapeOf } from "./pointerstate.js";
 import { createRequire } from "node:module";
+import { Worker } from "node:worker_threads";
+import { captureGdi } from "./gdi.js";
 
 const require = createRequire(import.meta.url);
 const sharp = require("sharp");
 const screenshot = require("screenshot-desktop");
 
 const user32 = koffi.load("user32.dll");
-const gdi32 = koffi.load("gdi32.dll");
 
 const RECT = koffi.struct("RECT", {
   left: "int32",
@@ -36,20 +37,6 @@ const MONITORINFOEX = koffi.struct("MONITORINFOEXW", {
   szDevice: koffi.array("uint16", 32),
 });
 
-const BITMAPINFOHEADER = koffi.struct("BITMAPINFOHEADER", {
-  biSize: "uint32",
-  biWidth: "int32",
-  biHeight: "int32",
-  biPlanes: "uint16",
-  biBitCount: "uint16",
-  biCompression: "uint32",
-  biSizeImage: "uint32",
-  biXPelsPerMeter: "int32",
-  biYPelsPerMeter: "int32",
-  biClrUsed: "uint32",
-  biClrImportant: "uint32",
-});
-
 const MonitorEnumProc = koffi.proto(
   "bool __stdcall MonitorEnumProc(void *hMonitor, void *hdc, RECT *lprcMonitor, intptr dwData)",
 );
@@ -61,26 +48,6 @@ const GetMonitorInfoW = user32.func("bool __stdcall GetMonitorInfoW(void *hMonit
 const GetCursorPos = user32.func("bool __stdcall GetCursorPos(_Out_ CursorPoint *lpPoint)");
 const GetCursorInfo = user32.func("bool __stdcall GetCursorInfo(_Inout_ CURSORINFO *pci)");
 const LoadCursorW = user32.func("void * __stdcall LoadCursorW(void *hInstance, uintptr lpCursorName)");
-const GetDC = user32.func("void * __stdcall GetDC(void *hWnd)");
-const ReleaseDC = user32.func("int32 __stdcall ReleaseDC(void *hWnd, void *hdc)");
-const CreateCompatibleDC = gdi32.func("void * __stdcall CreateCompatibleDC(void *hdc)");
-const CreateCompatibleBitmap = gdi32.func("void * __stdcall CreateCompatibleBitmap(void *hdc, int32 cx, int32 cy)");
-const SelectObject = gdi32.func("void * __stdcall SelectObject(void *hdc, void *hgdiobj)");
-const BitBlt = gdi32.func(
-  "bool __stdcall BitBlt(void *hdc, int32 x, int32 y, int32 cx, int32 cy, void *hdcSrc, int32 x1, int32 y1, uint32 rop)",
-);
-const StretchBlt = gdi32.func(
-  "bool __stdcall StretchBlt(void *hdcDest, int32 xDest, int32 yDest, int32 wDest, int32 hDest, void *hdcSrc, int32 xSrc, int32 ySrc, int32 wSrc, int32 hSrc, uint32 rop)",
-);
-const SetStretchBltMode = gdi32.func("int32 __stdcall SetStretchBltMode(void *hdc, int32 mode)");
-const DeleteObject = gdi32.func("bool __stdcall DeleteObject(void *ho)");
-const DeleteDC = gdi32.func("bool __stdcall DeleteDC(void *hdc)");
-const GetDIBits = gdi32.func(
-  "int32 __stdcall GetDIBits(void *hdc, void *hbm, uint32 start, uint32 lines, void *bits, _Inout_ BITMAPINFOHEADER *info, uint32 usage)",
-);
-
-const SRCCOPY = 0x00cc0020;
-const COLORONCOLOR = 3;
 const MONITORINFOF_PRIMARY = 1;
 
 let monitorCache = { at: 0, list: [] };
@@ -260,76 +227,6 @@ export function cursorPos() {
   return point;
 }
 
-function captureLooksBlank(pixels) {
-  let max = 0;
-  const step = Math.max(4, Math.floor(pixels.length / 4096) * 4 || 4);
-  for (let i = 0; i < pixels.length; i += step) {
-    const v = pixels[i];
-    if (v > max) max = v;
-    if (max > 12) return false;
-  }
-  return true;
-}
-
-function blitScreen(left, top, width, height, outW, outH) {
-  const screenDc = GetDC(null);
-  if (!screenDc) throw new Error("no screen dc");
-  const memDc = CreateCompatibleDC(screenDc);
-  const bmp = CreateCompatibleBitmap(screenDc, outW, outH);
-  const old = SelectObject(memDc, bmp);
-  let copied;
-  if (outW === width && outH === height) {
-    copied = BitBlt(memDc, 0, 0, outW, outH, screenDc, left, top, SRCCOPY);
-  } else {
-    SetStretchBltMode(memDc, COLORONCOLOR);
-    copied = StretchBlt(memDc, 0, 0, outW, outH, screenDc, left, top, width, height, SRCCOPY);
-  }
-  SelectObject(memDc, old);
-  if (!copied) {
-    DeleteObject(bmp);
-    DeleteDC(memDc);
-    ReleaseDC(null, screenDc);
-    throw new Error("bitblt failed");
-  }
-  const header = {
-    biSize: koffi.sizeof(BITMAPINFOHEADER),
-    biWidth: outW,
-    biHeight: -outH,
-    biPlanes: 1,
-    biBitCount: 32,
-    biCompression: 0,
-    biSizeImage: 0,
-    biXPelsPerMeter: 0,
-    biYPelsPerMeter: 0,
-    biClrUsed: 0,
-    biClrImportant: 0,
-  };
-  const pixels = Buffer.alloc(outW * outH * 4);
-  const got = GetDIBits(memDc, bmp, 0, outH, pixels, header, 0);
-  DeleteObject(bmp);
-  DeleteDC(memDc);
-  ReleaseDC(null, screenDc);
-  // Only the API return values mean failure. An all-black result is reported as
-  // a hint, never an error: a monitor showing nothing really is black, and
-  // treating that as a failure used to fall through to a whole-desktop
-  // screenshot and display the wrong monitor entirely.
-  if (!got) throw new Error("getdibits failed");
-  return { pixels, width: outW, height: outH, blank: captureLooksBlank(pixels) };
-}
-
-function captureGdi(left, top, width, height, destW, destH) {
-  const srcW = Math.max(1, Math.round(width));
-  const srcH = Math.max(1, Math.round(height));
-  const outW = Math.max(1, Math.round(destW || srcW));
-  const outH = Math.max(1, Math.round(destH || srcH));
-  const scaled = blitScreen(left, top, srcW, srcH, outW, outH);
-  if (!scaled.blank || (outW === srcW && outH === srcH)) return scaled;
-  // Scaled StretchBlt occasionally comes back empty on some drivers. Retry at
-  // native size to tell that apart from a screen that is genuinely black.
-  const native = blitScreen(left, top, srcW, srcH, srcW, srcH);
-  return native.blank ? scaled : native;
-}
-
 let captureChain = Promise.resolve();
 function withCaptureLock(fn) {
   const run = captureChain.then(fn, fn);
@@ -338,6 +235,84 @@ function withCaptureLock(fn) {
     () => {},
   );
   return run;
+}
+
+// GDI grab on a worker thread (gdi_worker.js): the blit is synchronous FFI
+// and would otherwise stall input + WebSocket sends for ~30-40 ms per frame.
+// Pixel buffers travel by transfer and go back for reuse. Any worker failure
+// switches to the in-thread grab for the rest of the run.
+const GDI_WORKER_TIMEOUT_MS = 2000;
+let gdiWorker = null;
+let gdiWorkerOff = process.env.PCREMOTE_GDI_WORKER === "0";
+let gdiSeq = 0;
+const gdiWaits = new Map();
+
+function gdiWorkerDown(w, err) {
+  if (gdiWorker === w) gdiWorker = null;
+  gdiWorkerOff = true;
+  for (const p of gdiWaits.values()) {
+    clearTimeout(p.timer);
+    p.reject(err);
+  }
+  gdiWaits.clear();
+}
+
+function getGdiWorker() {
+  if (gdiWorkerOff) return null;
+  if (gdiWorker) return gdiWorker;
+  try {
+    const w = new Worker(new URL("./gdi_worker.js", import.meta.url));
+    w.on("message", (m) => {
+      const p = gdiWaits.get(m?.id);
+      if (!p) return; // reply after its timeout
+      gdiWaits.delete(m.id);
+      clearTimeout(p.timer);
+      if (m.ok) p.resolve(m);
+      else p.reject(new Error(m.error || "gdi capture failed"));
+    });
+    w.on("error", (err) => gdiWorkerDown(w, err));
+    w.on("exit", () => gdiWorkerDown(w, new Error("gdi worker exited")));
+    // After the listeners: adding a message listener re-refs the port.
+    w.unref();
+    gdiWorker = w;
+    return w;
+  } catch {
+    gdiWorkerOff = true;
+    return null;
+  }
+}
+
+/** 3x3 unsharp (identity + a * Laplacian) for text edges; sums to 1. */
+function sharpKernel(a) {
+  return { width: 3, height: 3, kernel: [0, -a, 0, -a, 1 + 4 * a, -a, 0, -a, 0] };
+}
+
+/** -> { pixels (BGRA Buffer), width, height, blank, release() } */
+async function grabGdi(left, top, w, h, destW, destH) {
+  const wk = getGdiWorker();
+  if (!wk) return { ...captureGdi(left, top, w, h, destW, destH), release() {} };
+  const id = ++gdiSeq;
+  const m = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      gdiWaits.delete(id);
+      reject(new Error("gdi worker timeout"));
+    }, GDI_WORKER_TIMEOUT_MS);
+    gdiWaits.set(id, { resolve, reject, timer });
+    wk.postMessage({ id, left, top, w, h, destW, destH });
+  });
+  return {
+    pixels: Buffer.from(m.pixels, 0, m.width * m.height * 4),
+    width: m.width,
+    height: m.height,
+    blank: m.blank,
+    release() {
+      try {
+        if (gdiWorker) gdiWorker.postMessage({ recycle: m.pixels }, [m.pixels]);
+      } catch {
+        // worker gone: the buffer is simply garbage collected
+      }
+    },
+  };
 }
 
 /** A believable black frame, used when we cannot honestly capture a monitor. */
@@ -491,46 +466,51 @@ async function grabMonitor(mon, qualityKey, all, remote, crop, tune) {
   // where the user has asked for legible text. Thresholds sit just under the
   // Read preset's quality so that preset gets the text treatment.
   const amount = Math.max(0, Math.min(1, (q.quality - 38) / 54));
+  // mozjpeg + trellis saves ~25% bytes but costs ~50 ms per 1080p frame, so
+  // it is kept for remote (bandwidth-bound) links only. On LAN, latency wins.
   const jpegOpts = {
     quality: q.quality,
-    mozjpeg: true,
+    mozjpeg: remote,
     progressive: false,
     chromaSubsampling: q.quality >= 56 ? "4:4:4" : "4:2:0",
     optimizeScans: false,
-    trellisQuantisation: true,
+    trellisQuantisation: remote,
     overshootDeringing: false,
   };
-  const sharpenOpts =
-    q.quality >= 38
-      ? { sigma: 0.6 + amount * 0.7, m1: 0.8 + amount * 0.7, m2: 0.35 + amount * 0.45 }
-      : null;
+  // 3x3 unsharp kernel: ~10-15 ms per 1080p frame, where sharpen({sigma})
+  // (gaussian in LAB) measured ~200 ms and capped the Read preset at ~3 fps.
+  const sharpenKernel = q.quality >= 38 ? sharpKernel(0.15 + amount * 0.35) : null;
   const destW = resolveDestWidth(q.width, tune.viewPx, target.w);
   const destH = Math.max(1, Math.round((target.h * destW) / Math.max(1, target.w)));
 
   let raw;
   try {
-    const grabbed = captureGdi(target.left, target.top, target.w, target.h, destW, destH);
-    let pipeline = sharp(grabbed.pixels, {
-      raw: { width: grabbed.width, height: grabbed.height, channels: 4 },
-    })
-      .removeAlpha()
-      .recomb([
-        [0, 0, 1],
-        [0, 1, 0],
-        [1, 0, 0],
-      ]);
-    if (grabbed.width !== destW) {
-      pipeline = pipeline.resize({ width: destW, withoutEnlargement: true, kernel: "lanczos3" });
+    const grabbed = await grabGdi(target.left, target.top, target.w, target.h, destW, destH);
+    try {
+      let pipeline = sharp(grabbed.pixels, {
+        raw: { width: grabbed.width, height: grabbed.height, channels: 4 },
+      })
+        .removeAlpha()
+        .recomb([
+          [0, 0, 1],
+          [0, 1, 0],
+          [1, 0, 0],
+        ]);
+      if (grabbed.width !== destW) {
+        pipeline = pipeline.resize({ width: destW, withoutEnlargement: true, kernel: "lanczos3" });
+      }
+      if (sharpenKernel) pipeline = pipeline.convolve(sharpenKernel);
+      raw = await pipeline.jpeg(jpegOpts).toBuffer();
+    } finally {
+      grabbed.release();
     }
-    if (sharpenOpts) pipeline = pipeline.sharpen(sharpenOpts);
-    raw = await pipeline.jpeg(jpegOpts).toBuffer();
   } catch {
     const shot = await Promise.race([
       all ? screenshot({ format: "jpg" }) : captureFallback(target),
       new Promise((_, reject) => setTimeout(() => reject(new Error("screenshot timeout")), 2500)),
     ]);
     let pipeline = sharp(shot).resize({ width: destW, withoutEnlargement: true, kernel: "lanczos3" });
-    if (sharpenOpts) pipeline = pipeline.sharpen(sharpenOpts);
+    if (sharpenKernel) pipeline = pipeline.convolve(sharpenKernel);
     raw = await pipeline.jpeg(jpegOpts).toBuffer();
   }
   return raw;
