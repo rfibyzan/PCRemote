@@ -1,7 +1,10 @@
 /**
- * GAME chrome: bottom pill (exit / settings / layout), the layout-edit
- * toolbar, and the settings sheet. Pure presentation; state lives in
- * GameScreen.
+ * GAME chrome: bottom pill (exit / settings / layout), the layout-edit bar,
+ * and the settings sheet. Pure presentation; state lives in GameScreen.
+ *
+ * Layout rules (docs/mockups/game-pengaturan-v3.png): every settings row has
+ * the same height, on/off options are switch rows, and nothing wraps onto a
+ * second line (wrapped chips used to stretch into large blobs).
  */
 import React from "react";
 import { PanResponder, Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -17,7 +20,6 @@ import { setAudioOn, useAudio } from "../audio";
 const ACCENT = "#5e5ce6"; // selected fill
 const ACCENT_TEXT = "#a5a1ff"; // accent on dark
 const PANEL = "rgba(18,18,20,0.96)";
-const GROUP = "#1c1c1f";
 const BORDER = "#2c2c30";
 const TEXT = "#f2f2f5";
 const MUTED = "#8e8e93";
@@ -25,27 +27,71 @@ const DANGER = "#ff6961";
 
 const pct = (v) => `${Math.round(v * 100)}%`;
 
-export function Stepper({ label, value, onMinus, onPlus, format = pct, small }) {
+/** − value + with fixed 36 px targets. Tapping the value runs onValue (if any). */
+function Stepper({ value, onMinus, onPlus, onValue, format = pct, label }) {
   return (
     <View style={styles.stepper}>
-      {!!label && <Text style={styles.stepLabel}>{label}</Text>}
-      <PressScale onPress={onMinus} style={[styles.stepBtn, small && styles.stepBtnSm]} hitSlop={6}>
+      <PressScale onPress={onMinus} style={styles.stepBtn} accessibilityLabel={`${label || "Nilai"} kurangi`}>
         <Text style={styles.stepBtnText}>−</Text>
       </PressScale>
-      <Text style={styles.stepValue}>{format(value)}</Text>
-      <PressScale onPress={onPlus} style={[styles.stepBtn, small && styles.stepBtnSm]} hitSlop={6}>
+      <Pressable onPress={onValue} disabled={!onValue} style={styles.stepValueBox} accessibilityLabel={label}>
+        <Text style={styles.stepValue} numberOfLines={1}>{format(value)}</Text>
+      </Pressable>
+      <PressScale onPress={onPlus} style={styles.stepBtn} accessibilityLabel={`${label || "Nilai"} tambah`}>
         <Text style={styles.stepBtnText}>+</Text>
       </PressScale>
     </View>
   );
 }
 
-function Chip({ label, active, onPress, icon, danger }) {
+/** On/off track. The whole settings row is the tap target, not the track. */
+function Switch({ on }) {
   return (
-    <PressScale onPress={onPress} style={[styles.chip, active && styles.chipActive, danger && styles.chipDanger]} hitSlop={4}>
-      {!!icon && <MaterialCommunityIcons name={icon} size={15} color={active ? "#ffffff" : danger ? DANGER : TEXT} />}
-      {!!label && <Text style={[styles.chipText, danger && styles.chipTextDanger, active && styles.chipTextActive]}>{label}</Text>}
-    </PressScale>
+    <View style={[styles.switch, on && styles.switchOn]} pointerEvents="none">
+      <View style={[styles.knob, on && styles.knobOn]} />
+    </View>
+  );
+}
+
+function Radio({ on }) {
+  return (
+    <View style={[styles.radio, on && styles.radioOn]} pointerEvents="none">
+      {on && <View style={styles.radioDot} />}
+    </View>
+  );
+}
+
+/** One settings line: label (+ note) left, control right, fixed height. */
+function Row({ label, note, children, onPress, last, on, role = "switch" }) {
+  const body = (
+    <>
+      <View style={styles.rowText}>
+        <Text style={styles.rowLabel} numberOfLines={1}>{label}</Text>
+        {!!note && <Text style={styles.rowNote} numberOfLines={2}>{note}</Text>}
+      </View>
+      {children}
+    </>
+  );
+  const style = [styles.setRow, !last && styles.setRowSep];
+  if (!onPress) return <View style={style}>{body}</View>;
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [style, pressed && styles.rowPressed]}
+      accessibilityRole={role}
+      accessibilityState={role === "radio" ? { selected: Boolean(on) } : { checked: Boolean(on) }}
+      accessibilityLabel={label}
+    >
+      {body}
+    </Pressable>
+  );
+}
+
+function ToggleRow({ label, note, on, onPress, last }) {
+  return (
+    <Row label={label} note={note} on={on} onPress={onPress} last={last}>
+      <Switch on={on} />
+    </Row>
   );
 }
 
@@ -57,7 +103,7 @@ const AUTO_COLLAPSE_MS = 4000;
  * Collapsed: a single "⋯" button that opens the group and folds back after
  * a few seconds without a tap.
  */
-export function GameChrome({ chrome, W, H, padOn, onExit, onSettings, onEdit, editMode = false, onMove }) {
+export function GameChrome({ chrome, W, H, onExit, onSettings, onEdit, editMode = false, onMove }) {
   const [size, setSize] = React.useState({ w: 0, h: 0 });
   const [open, setOpen] = React.useState(false);
   const timer = React.useRef(null);
@@ -149,7 +195,6 @@ export function GameChrome({ chrome, W, H, padOn, onExit, onSettings, onEdit, ed
           <PressScale onPress={act(onEdit)} style={styles.chromeBtn} hitSlop={6}>
             <MaterialCommunityIcons name="gamepad-square-outline" size={18} color={TEXT} />
           </PressScale>
-          <View style={[styles.padDot, { backgroundColor: padOn ? "#34c759" : "#6e6e73" }]} />
           {collapsed && (
             <Pressable onPress={() => { clearTimer(); setOpen(false); }} style={styles.chromeBtn} hitSlop={6}>
               <MaterialCommunityIcons name="chevron-left" size={18} color={MUTED} />
@@ -167,7 +212,6 @@ export function GameChrome({ chrome, W, H, padOn, onExit, onSettings, onEdit, ed
             hitSlop={8}
           >
             <MaterialCommunityIcons name="dots-horizontal" size={20} color={TEXT} />
-            <View style={[styles.padDotSm, { backgroundColor: padOn ? "#34c759" : "#6e6e73" }]} />
           </PressScale>
         </Animated.View>
       )}
@@ -175,37 +219,73 @@ export function GameChrome({ chrome, W, H, padOn, onExit, onSettings, onEdit, ed
   );
 }
 
-/** Toolbar shown in layout-edit mode. */
-export function EditToolbar({ layout, selected, position = "center", onToggleChrome, onResize, onOpacity, onOpacityGlobal, onHide, onReset, onCancel, onSave }) {
+/**
+ * Layout-edit bar: one fixed strip on the screen edge away from the selected
+ * control (bottom unless that control sits low). Left: the selected control
+ * with size / opacity / hide; right: Reset, Batal, Simpan.
+ */
+export function EditToolbar({ layout, selected, position = "bottom", onResize, onOpacity, onOpacityGlobal, onHide, onReset, onCancel, onSave }) {
   const def = selected ? CONTROL_DEFS[selected] : null;
   const c = selected ? layout.controls[selected] : null;
+  const insets = useSafeAreaInsets();
+  const edge = position === "top" ? { top: 8 + insets.top } : { bottom: 8 + insets.bottom };
   return (
-    <View style={[styles.editWrap, styles[`edit_${position}`]]} pointerEvents="box-none">
-      <View style={styles.editBox}>
-        <Text style={styles.editTitle}>{def ? def.label : "Geser tombol atau menu untuk memindahkan · ketuk untuk memilih"}</Text>
-        {def && (
-          <View style={styles.row}>
-            <Stepper label="Ukuran" value={c.size} onMinus={() => onResize(-0.1)} onPlus={() => onResize(0.1)} small />
-            <Stepper label="Transparan" value={controlOpacity(layout, selected)} onMinus={() => onOpacity(-0.1)} onPlus={() => onOpacity(0.1)} small />
-            <Chip label="Ikut global" active={c.opacity === null} onPress={onOpacityGlobal} />
-            <Chip icon="eye-off-outline" label="Sembunyikan" onPress={onHide} />
-          </View>
+    <View style={[styles.editWrap, edge, { left: 12 + insets.left, right: 12 + insets.right }]} pointerEvents="box-none">
+      <View style={styles.editBar}>
+        {def ? (
+          <>
+            <View style={styles.selTag}>
+              <Text style={styles.selTagText} numberOfLines={1}>{def.label}</Text>
+            </View>
+            <View style={styles.editSep} />
+            <Text style={styles.editLabel}>Ukuran</Text>
+            <Stepper label="Ukuran" value={c.size} onMinus={() => onResize(-0.1)} onPlus={() => onResize(0.1)} />
+            <Text style={styles.editLabel}>Transparan</Text>
+            <Stepper
+              label="Transparan, ketuk angka untuk ikut pengaturan semua"
+              value={controlOpacity(layout, selected)}
+              format={(v) => (c.opacity === null ? `Auto ${pct(v)}` : pct(v))}
+              onMinus={() => onOpacity(-0.1)}
+              onPlus={() => onOpacity(0.1)}
+              onValue={onOpacityGlobal}
+            />
+            <PressScale onPress={onHide} style={styles.editBtn} accessibilityLabel="Sembunyikan tombol ini">
+              <MaterialCommunityIcons name="eye-off-outline" size={16} color={TEXT} />
+              <Text style={styles.editBtnText}>Sembunyikan</Text>
+            </PressScale>
+          </>
+        ) : (
+          <Text style={styles.editHint} numberOfLines={1}>Geser untuk memindahkan · ketuk tombol untuk mengatur</Text>
         )}
-        <View style={styles.row}>
-          {!!onToggleChrome && (
-            <Chip icon="dots-horizontal" label="Ciutkan menu" active={Boolean(layout.chrome?.collapsed)} onPress={onToggleChrome} />
-          )}
-          <Chip icon="restore" label="Reset" onPress={onReset} danger />
-          <Chip label="Batal" onPress={onCancel} />
-          <Chip icon="check" label="Simpan" active onPress={onSave} />
-        </View>
+        <View style={styles.editSpacer} />
+        <PressScale onPress={onReset} style={[styles.editBtn, styles.editBtnDanger]} accessibilityLabel="Reset tata letak">
+          <MaterialCommunityIcons name="restore" size={17} color={DANGER} />
+        </PressScale>
+        <PressScale onPress={onCancel} style={styles.editBtn} accessibilityLabel="Batal">
+          <Text style={styles.editBtnText}>Batal</Text>
+        </PressScale>
+        <PressScale onPress={onSave} style={[styles.editBtn, styles.editBtnPrimary]} accessibilityLabel="Simpan">
+          <MaterialCommunityIcons name="check" size={16} color="#ffffff" />
+          <Text style={[styles.editBtnText, styles.editBtnTextPrimary]}>Simpan</Text>
+        </PressScale>
       </View>
     </View>
   );
 }
 
-/** Settings sheet: global look + behaviour, hidden controls, stream. */
+const SECTIONS = [
+  { id: "look", label: "Tampilan", icon: "palette-outline" },
+  { id: "stick", label: "Analog", icon: "gamepad-round-outline" },
+  { id: "buttons", label: "Tombol", icon: "gamepad-square-outline" },
+  { id: "stream", label: "Stream", icon: "monitor-screenshot" },
+];
+
+/**
+ * Settings sheet, landscape two-column: sections on the left, that
+ * section's rows on the right.
+ */
 export function SettingsSheet({ layout, onChange, onClose, onReset, streamControls }) {
+  const [section, setSection] = React.useState("look");
   const set = (patch) => onChange({ ...layout, ...patch });
   const step = (key, d) => {
     const [lo, hi] = LIMITS[key];
@@ -214,16 +294,16 @@ export function SettingsSheet({ layout, onChange, onClose, onReset, streamContro
   const toggleVisible = (id) =>
     onChange({ ...layout, controls: { ...layout.controls, [id]: { ...layout.controls[id], visible: !layout.controls[id].visible } } });
   // Landscape edge-to-edge: keep the sheet clear of the nav bar and the
-  // camera cutout, or its last rows (Stream, Reset) end up behind them.
+  // camera cutout.
   const insets = useSafeAreaInsets();
   // Same PC-sound state as the speaker button on the Layar tab.
   const snd = useAudio();
-  const sndHint = !snd.supported
-    ? "Suara PC butuh versi APK yang punya pemutar audio."
+  const sndNote = !snd.supported
+    ? "Butuh APK dengan pemutar audio"
     : !snd.agent
-      ? "Agent PC yang tersambung belum mendukung suara."
+      ? "Agent PC belum mendukung suara"
       : snd.on && snd.error
-        ? `Suara PC: ${snd.error}`
+        ? snd.error
         : "";
   const pad = {
     paddingTop: insets.top + 8,
@@ -231,137 +311,155 @@ export function SettingsSheet({ layout, onChange, onClose, onReset, streamContro
     paddingLeft: insets.left + 8,
     paddingRight: insets.right + 8,
   };
+  const sections = SECTIONS.filter((s) => s.id !== "stream" || streamControls);
+
+  let body;
+  if (section === "look") {
+    body = (
+      <>
+        <Row label="Transparansi semua">
+          <Stepper label="Transparansi semua" value={layout.opacity} onMinus={() => step("opacity", -0.05)} onPlus={() => step("opacity", 0.05)} />
+        </Row>
+        <Row label="Ukuran semua">
+          <Stepper label="Ukuran semua" value={layout.scale} onMinus={() => step("scale", -0.05)} onPlus={() => step("scale", 0.05)} />
+        </Row>
+        <ToggleRow label="Tampilkan layar PC" on={layout.showStream} onPress={() => set({ showStream: !layout.showStream })} />
+        <ToggleRow
+          label="Ciutkan tombol menu"
+          note="Menu jadi satu tombol ••• saat bermain"
+          on={Boolean(layout.chrome?.collapsed)}
+          onPress={() => set({ chrome: { ...layout.chrome, collapsed: !layout.chrome?.collapsed } })}
+        />
+        <ToggleRow label="Suara PC" note={sndNote} on={snd.on} onPress={() => setAudioOn(!snd.on)} />
+        <ToggleRow label="Getar" on={layout.haptics} onPress={() => set({ haptics: !layout.haptics })} last />
+      </>
+    );
+  } else if (section === "stick") {
+    body = (
+      <>
+        <Row label="Stik tetap" note="Stik selalu di tempatnya" role="radio" on={layout.stickMode === "fixed"} onPress={() => set({ stickMode: "fixed" })}>
+          <Radio on={layout.stickMode === "fixed"} />
+        </Row>
+        <Row label="Stik melayang" note="Stik muncul di tempat jari menyentuh" role="radio" on={layout.stickMode === "floating"} onPress={() => set({ stickMode: "floating" })}>
+          <Radio on={layout.stickMode === "floating"} />
+        </Row>
+        <Row label="Deadzone" note="Ketuk dua kali lalu tahan stik untuk L3 / R3" last>
+          <Stepper label="Deadzone" value={layout.deadzone} onMinus={() => step("deadzone", -0.02)} onPlus={() => step("deadzone", 0.02)} />
+        </Row>
+      </>
+    );
+  } else if (section === "buttons") {
+    body = CONTROL_IDS.map((id, i) => (
+      <ToggleRow key={id} label={CONTROL_DEFS[id].label} on={layout.controls[id].visible} onPress={() => toggleVisible(id)} last={i === CONTROL_IDS.length - 1} />
+    ));
+  } else {
+    body = <View style={styles.streamBox}>{streamControls}</View>;
+  }
+
   return (
     <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(150)} style={[styles.sheetWrap, pad]} pointerEvents="box-none">
       <Animated.View entering={popIn} style={styles.sheet}>
         <View style={styles.sheetHead}>
           <Text style={styles.sheetTitle}>Pengaturan gamepad</Text>
-          <Pressable onPress={onClose} hitSlop={8}>
-            <MaterialCommunityIcons name="close" size={20} color={TEXT} />
-          </Pressable>
+          <PressScale onPress={onClose} style={styles.closeBtn} accessibilityLabel="Tutup pengaturan">
+            <MaterialCommunityIcons name="close" size={18} color={TEXT} />
+          </PressScale>
         </View>
-        <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetBody} showsVerticalScrollIndicator>
-          <Text style={styles.section}>Tampilan</Text>
-          <View style={styles.group}>
-            <Stepper label="Transparansi semua" value={layout.opacity} onMinus={() => step("opacity", -0.05)} onPlus={() => step("opacity", 0.05)} />
-            <View style={styles.sep} />
-            <Stepper label="Ukuran semua" value={layout.scale} onMinus={() => step("scale", -0.05)} onPlus={() => step("scale", 0.05)} />
-            <View style={styles.sep} />
-            <View style={styles.row}>
-              <Chip icon="monitor" label="Tampilkan layar PC" active={layout.showStream} onPress={() => set({ showStream: !layout.showStream })} />
-              <Chip icon="vibrate" label="Getar" active={layout.haptics} onPress={() => set({ haptics: !layout.haptics })} />
-              <Chip
-                icon={snd.on ? "volume-high" : "volume-off"}
-                label="Suara PC"
-                active={snd.on}
-                onPress={() => setAudioOn(!snd.on)}
-              />
-              <Chip
-                icon="dots-horizontal"
-                label="Ciutkan menu"
-                active={Boolean(layout.chrome?.collapsed)}
-                onPress={() => set({ chrome: { ...layout.chrome, collapsed: !layout.chrome?.collapsed } })}
-              />
-            </View>
+        <View style={styles.sheetCols}>
+          <View style={styles.nav}>
+            {sections.map((s) => (
+              <Pressable
+                key={s.id}
+                onPress={() => setSection(s.id)}
+                style={[styles.navItem, section === s.id && styles.navItemOn]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: section === s.id }}
+              >
+                <MaterialCommunityIcons name={s.icon} size={16} color={section === s.id ? ACCENT_TEXT : MUTED} />
+                <Text style={[styles.navText, section === s.id && styles.navTextOn]} numberOfLines={1}>{s.label}</Text>
+              </Pressable>
+            ))}
+            <View style={styles.navSpacer} />
+            <Pressable onPress={onReset} style={styles.navReset} accessibilityLabel="Reset semua ke default">
+              <MaterialCommunityIcons name="restore" size={15} color={DANGER} />
+              <Text style={styles.navResetText}>Reset semua</Text>
+            </Pressable>
           </View>
-          {!!sndHint && <Text style={styles.hint}>{sndHint}</Text>}
-
-          <Text style={styles.section}>Analog</Text>
-          <View style={styles.group}>
-            <View style={styles.row}>
-              <Chip label="Stik tetap" active={layout.stickMode === "fixed"} onPress={() => set({ stickMode: "fixed" })} />
-              <Chip label="Stik melayang" active={layout.stickMode === "floating"} onPress={() => set({ stickMode: "floating" })} />
-            </View>
-            <View style={styles.sep} />
-            <Stepper label="Deadzone" value={layout.deadzone} onMinus={() => step("deadzone", -0.02)} onPlus={() => step("deadzone", 0.02)} />
-          </View>
-          <Text style={styles.hint}>Ketuk dua kali lalu tahan stik untuk L3 / R3.</Text>
-
-          <Text style={styles.section}>Tombol yang ditampilkan</Text>
-          <View style={styles.group}>
-            <View style={styles.wrapRow}>
-              {CONTROL_IDS.map((id) => (
-                <Chip key={id} label={CONTROL_DEFS[id].label} active={layout.controls[id].visible} onPress={() => toggleVisible(id)} />
-              ))}
-            </View>
-          </View>
-
-          {!!streamControls && (
-            <>
-              <Text style={styles.section}>Stream</Text>
-              <View style={styles.group}>{streamControls}</View>
-            </>
-          )}
-
-          <View style={[styles.group, styles.resetGroup]}>
-            <Chip icon="restore" label="Reset semua ke default" onPress={onReset} danger />
-          </View>
-        </ScrollView>
+          <View style={styles.colSep} />
+          <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetBody} showsVerticalScrollIndicator>
+            {body}
+          </ScrollView>
+        </View>
       </Animated.View>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, paddingVertical: 8 },
-  wrapRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingVertical: 8 },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: "#2c2c30",
-  },
-  chipActive: { backgroundColor: ACCENT },
-  chipDanger: { backgroundColor: "rgba(255,105,97,0.14)" },
-  chipText: { color: TEXT, fontSize: 12, fontWeight: "500" },
-  chipTextDanger: { color: DANGER },
-  chipTextActive: { color: "#ffffff", fontWeight: "700" },
-  stepper: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8 },
-  stepLabel: { color: TEXT, fontSize: 13, fontWeight: "400", flex: 1, minWidth: 70 },
-  stepBtn: { width: 34, height: 30, borderRadius: 9, backgroundColor: "#2c2c30", alignItems: "center", justifyContent: "center" },
-  stepBtnSm: { width: 30, height: 28 },
+  stepper: { flexDirection: "row", alignItems: "center", gap: 4 },
+  stepBtn: { width: 36, height: 34, borderRadius: 10, backgroundColor: "#2c2c30", alignItems: "center", justifyContent: "center" },
   stepBtnText: { color: TEXT, fontSize: 17, fontWeight: "500", marginTop: -2 },
-  stepValue: { color: ACCENT_TEXT, fontSize: 12, fontWeight: "700", minWidth: 40, textAlign: "center" },
+  stepValueBox: { minWidth: 48, height: 34, alignItems: "center", justifyContent: "center", paddingHorizontal: 2 },
+  stepValue: { color: ACCENT_TEXT, fontSize: 13, fontWeight: "700", textAlign: "center" },
+  switch: { width: 44, height: 26, borderRadius: 13, backgroundColor: "#3a3a3e", padding: 3, justifyContent: "center" },
+  switchOn: { backgroundColor: ACCENT },
+  knob: { width: 20, height: 20, borderRadius: 10, backgroundColor: "#ffffff" },
+  knobOn: { alignSelf: "flex-end" },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: "#48484d", alignItems: "center", justifyContent: "center" },
+  radioOn: { borderColor: ACCENT },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: ACCENT },
+  setRow: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 6 },
+  setRowSep: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#3a3a3e" },
+  rowPressed: { opacity: 0.6 },
+  rowText: { flex: 1, minWidth: 0 },
+  rowLabel: { color: TEXT, fontSize: 14, fontWeight: "400" },
+  rowNote: { color: MUTED, fontSize: 11, marginTop: 1 },
   chromeAbs: { position: "absolute" },
   chromeEdit: { borderWidth: 2, borderColor: ACCENT, borderStyle: "dashed" },
   chromeGrip: { marginLeft: 6, marginRight: 2 },
-  chromeDot: { width: 44, height: 36, justifyContent: "center", paddingHorizontal: 0 },
-  padDotSm: { position: "absolute", right: 6, top: 6, width: 6, height: 6, borderRadius: 3 },
+  chromeDot: { width: 48, height: 40, justifyContent: "center", paddingHorizontal: 0 },
   chrome: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 2,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
+    gap: 4,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
     borderRadius: 999,
     backgroundColor: "rgba(18,18,20,0.6)",
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.12)",
   },
-  chromeBtn: { width: 34, height: 30, alignItems: "center", justifyContent: "center" },
-  padDot: { width: 8, height: 8, borderRadius: 4, marginHorizontal: 8 },
-  editWrap: { position: "absolute", left: 0, right: 0, alignItems: "center" },
-  // The toolbar sits on the half of the screen AWAY from the selected
-  // control, so the control being edited is never hidden behind it.
-  edit_center: { top: "34%" },
-  edit_top: { top: 8 },
-  edit_bottom: { bottom: 8 },
-  editBox: { maxWidth: "62%", backgroundColor: PANEL, borderRadius: 16, borderWidth: 1, borderColor: BORDER, paddingHorizontal: 12, paddingVertical: 8 },
-  editTitle: { color: TEXT, fontSize: 13, fontWeight: "700", textAlign: "center", paddingTop: 2 },
-  sheetWrap: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.45)" },
-  // maxHeight 100% of the inset-padded wrap = never under the system bars.
-  sheet: { width: 420, maxWidth: "70%", maxHeight: "100%", backgroundColor: PANEL, borderRadius: 18, borderWidth: 1, borderColor: BORDER, overflow: "hidden" },
-  sheetScroll: { flexGrow: 0, flexShrink: 1 },
-  sheetHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 },
+  chromeBtn: { width: 44, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.08)" },
+  editWrap: { position: "absolute" },
+  editBar: { height: 56, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, borderRadius: 16, backgroundColor: PANEL, borderWidth: 1, borderColor: BORDER },
+  selTag: { height: 36, minWidth: 48, paddingHorizontal: 10, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: "#26254a", borderWidth: 1, borderColor: ACCENT },
+  selTagText: { color: ACCENT_TEXT, fontSize: 13, fontWeight: "700" },
+  editSep: { width: 1, height: 28, backgroundColor: "#3a3a3e", marginHorizontal: 2 },
+  editLabel: { color: MUTED, fontSize: 12 },
+  editHint: { color: TEXT, fontSize: 13, flexShrink: 1, marginLeft: 4 },
+  editSpacer: { flex: 1 },
+  editBtn: { height: 36, minWidth: 40, paddingHorizontal: 12, borderRadius: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, backgroundColor: "#2c2c30" },
+  editBtnDanger: { backgroundColor: "rgba(255,105,97,0.14)", paddingHorizontal: 10 },
+  editBtnPrimary: { backgroundColor: ACCENT },
+  editBtnText: { color: TEXT, fontSize: 13, fontWeight: "500" },
+  editBtnTextPrimary: { color: "#ffffff", fontWeight: "700" },
+  sheetWrap: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.5)" },
+  // Full height of the inset-padded wrap (capped): never under the system bars.
+  sheet: { width: 640, maxWidth: "94%", height: "100%", maxHeight: 400, backgroundColor: PANEL, borderRadius: 18, borderWidth: 1, borderColor: BORDER, overflow: "hidden" },
+  sheetHead: { height: 52, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 18, paddingRight: 10 },
   sheetTitle: { color: TEXT, fontSize: 16, fontWeight: "700" },
-  sheetBody: { paddingHorizontal: 14, paddingBottom: 24 },
-  // iOS-style grouped settings: muted section label, then a rounded card.
-  section: { color: MUTED, fontSize: 11, fontWeight: "500", letterSpacing: 0.6, textTransform: "uppercase", marginTop: 14, marginBottom: 6, marginLeft: 4 },
-  group: { backgroundColor: GROUP, borderRadius: 12, paddingHorizontal: 12 },
-  sep: { height: StyleSheet.hairlineWidth, backgroundColor: "#3a3a3e" },
-  resetGroup: { marginTop: 16, alignItems: "flex-start" },
-  hint: { color: MUTED, fontSize: 11, marginTop: 6, marginLeft: 4 },
+  closeBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: "#2c2c30", alignItems: "center", justifyContent: "center" },
+  sheetCols: { flex: 1, flexDirection: "row", paddingBottom: 10 },
+  nav: { width: 150, paddingHorizontal: 10, gap: 4 },
+  navItem: { height: 40, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, borderRadius: 10 },
+  navItemOn: { backgroundColor: "#2c2c30" },
+  navText: { color: "#c7c7cc", fontSize: 14 },
+  navTextOn: { color: ACCENT_TEXT, fontWeight: "700" },
+  navSpacer: { flex: 1 },
+  navReset: { height: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10 },
+  navResetText: { color: DANGER, fontSize: 13 },
+  colSep: { width: StyleSheet.hairlineWidth, backgroundColor: "#3a3a3e", marginBottom: 4 },
+  sheetScroll: { flex: 1 },
+  sheetBody: { paddingHorizontal: 16, paddingBottom: 8 },
+  streamBox: { paddingTop: 6, gap: 8 },
 });

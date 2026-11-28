@@ -17,7 +17,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Text from "../AppText";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useNavigation } from "expo-router";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { setStatusBarHidden } from "expo-status-bar";
 import { ScreenView } from "../components";
@@ -43,6 +43,20 @@ export default function GameScreen({ onExit }) {
   const pad = useMemo(() => new GamepadState(), []);
   const exitRef = useRef(false);
   const cursor = useCursor();
+  // Status bar: the root Stack (react-native-screens) owns it and re-applies
+  // its own options on later updates, which undid setStatusBarHidden on the
+  // second visit. Hide it through that Stack's own option as well.
+  const navigation = useNavigation();
+  const navRef = useRef(navigation);
+  navRef.current = navigation;
+  function setFullscreen(on) {
+    try {
+      navRef.current?.getParent?.()?.setOptions({ statusBarHidden: on });
+    } catch {
+      // not under a native stack: the imperative call below still applies
+    }
+    setStatusBarHidden(on, "fade");
+  }
 
   // ---- layout state ----
   const [layout, setLayout] = useState(() => loadLayout());
@@ -130,7 +144,7 @@ export default function GameScreen({ onExit }) {
       setSession((n) => n + 1);
       applyOrientation("landscape");
       // Full screen: hide the status bar (clock, battery, signal) while GAME is focused.
-      setStatusBarHidden(true, "fade");
+      setFullscreen(true);
       activateKeepAwakeAsync().catch(() => {});
       // GAME always shows the full screen; stash the tab crop for restore.
       prevCropRef.current = getCommittedCrop();
@@ -193,7 +207,7 @@ export default function GameScreen({ onExit }) {
       // teardown is best-effort
     }
     deactivateKeepAwake().catch(() => {});
-    setStatusBarHidden(false, "fade");
+    setFullscreen(false);
     // No unlock here: the tab we land on applies its own orientation.
   }
 
@@ -274,7 +288,6 @@ export default function GameScreen({ onExit }) {
         chrome={layout.chrome}
         W={viewSize.w}
         H={viewSize.h}
-        padOn={Boolean(padStatus?.on)}
         editMode={editMode}
         onMove={(px, py) => {
           setSelected(null);
@@ -289,8 +302,7 @@ export default function GameScreen({ onExit }) {
         <EditToolbar
           layout={layout}
           selected={selected}
-          position={!selected ? "center" : layout.controls[selected].y < 0.5 ? "bottom" : "top"}
-          onToggleChrome={() => setLayout((L) => ({ ...L, chrome: { ...L.chrome, collapsed: !L.chrome?.collapsed } }))}
+          position={!selected || layout.controls[selected].y < 0.5 ? "bottom" : "top"}
           onResize={resize}
           onOpacity={fade}
           onOpacityGlobal={fadeGlobal}
