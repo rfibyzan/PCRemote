@@ -43,7 +43,7 @@ import VideoLayer from "./videoview";
 import { VideoToggle, isVideoActive } from "./video";
 import { ConnDot, LagBanner, StreamControls, StreamHealth, StreamStats, getSel, setSel, useMonitorSource, useSel } from "./controls";
 import { trackFrameBytes } from "./cursor";
-import { BAR_W, BarScroll, ScrollSettings, sendSwipeScroll } from "./scrollbar";
+import { EdgeRail, ScrollSettings, sendSwipeScroll } from "./scrollbar";
 import { msg } from "./protocol";
 import { pointerIcon } from "./pointer";
 import { addListener, getStatus, send } from "./connection";
@@ -115,11 +115,13 @@ function clamp01(v) {
   return Math.max(0, Math.min(1, Number(v) || 0));
 }
 
-const CLICK_BTNS = [
-  { id: "left", label: "L" },
-  { id: "right", label: "R" },
-  { id: "middle", label: "M" },
+// Klik mode: the mouse button a tap clicks (row above the toolbar).
+const MOUSE_BTNS = [
+  { id: "left", label: "Kiri" },
+  { id: "right", label: "Kanan" },
+  { id: "middle", label: "Tengah" },
 ];
+const MOUSE_ROW_H = 40;
 
 // Socket-global last-sent crop (shared by all panels + GAME Fit/restore).
 // The agent keeps ONE crop per socket, so duplicates across panels would
@@ -168,31 +170,40 @@ export function Block({ children, ...props }) {
 // Toolbar under the viewer (v2): a few equal-width icon + label buttons,
 // no sideways scroll. Rarely used tools (Mode, Bar, Bidik, Lipat) live in
 // the "Lainnya" popover (MoreMenu) so every label can be a plain word.
+// One target = one action: no button inside a button, no long-press extras.
+// An item with `segment` renders as a two-slot segmented control.
 function Toolbar({ items }) {
   return (
     <Reanimated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(120)} style={styles.toolbar}>
-      {items.filter(Boolean).map((it) => (
-        <PressScale
-          key={it.id}
-          onPress={it.onPress}
-          onLongPress={it.onMenu}
-          delayLongPress={350}
-          hitSlop={2}
-          accessibilityLabel={it.label}
-          style={({ pressed }) => [styles.tbBtn, it.on && styles.tbBtnOn, pressed && styles.tbBtnPressed]}
-        >
-          <View style={styles.tbIconRow}>
-            <MaterialCommunityIcons name={it.icon} size={18} color={it.on ? COLORS.accent : COLORS.text} />
-            {!!it.onMenu && (
-              // Small ▾ = its own menu (e.g. Klik: L / R / M).
-              <Pressable onPress={it.onMenu} hitSlop={10} accessibilityLabel={`${it.label}: pilihan`}>
-                <MaterialCommunityIcons name="menu-down" size={16} color={COLORS.muted} />
-              </Pressable>
-            )}
+      {items.filter(Boolean).map((it) =>
+        it.segment ? (
+          <View key={it.id} style={styles.tbSeg} accessibilityRole="radiogroup">
+            {it.segment.map((sg) => (
+              <PressScale
+                key={sg.id}
+                onPress={sg.onPress}
+                accessibilityLabel={sg.label}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: sg.on }}
+                style={({ pressed }) => [styles.tbSegBtn, sg.on && styles.tbSegOn, pressed && styles.tbBtnPressed]}
+              >
+                <MaterialCommunityIcons name={sg.icon} size={18} color={sg.on ? "#ffffff" : COLORS.muted} />
+                <Text style={[styles.tbLabel, sg.on && styles.tbSegLabelOn]} numberOfLines={1}>{sg.label}</Text>
+              </PressScale>
+            ))}
           </View>
-          <Text style={[styles.tbLabel, it.on && styles.tbLabelOn]} numberOfLines={1}>{it.label}</Text>
-        </PressScale>
-      ))}
+        ) : (
+          <PressScale
+            key={it.id}
+            onPress={it.onPress}
+            accessibilityLabel={it.label}
+            style={({ pressed }) => [styles.tbBtn, it.on && styles.tbBtnOn, pressed && styles.tbBtnPressed]}
+          >
+            <MaterialCommunityIcons name={it.icon} size={18} color={it.on ? COLORS.accent : COLORS.text} />
+            <Text style={[styles.tbLabel, it.on && styles.tbLabelOn]} numberOfLines={1}>{it.label}</Text>
+          </PressScale>
+        ),
+      )}
     </Reanimated.View>
   );
 }
@@ -262,7 +273,6 @@ export default function ViewerPanel({ active = "" }) {
   // Shared across PAD/TYPE/WIN tabs: mode, source, click button and crop.
   const shared = useSel(VIEWER_SEL_KEYS);
   const snd = useAudio();
-  const bar = shared.bar;
   // Lipat: hide the tab's control area so the stream gets that height too.
   const fold = !!shared.fold;
   // TYPE live typing: the phone keyboard is up, so toolbar + control area
@@ -341,9 +351,8 @@ export default function ViewerPanel({ active = "" }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [dragOn, setDragOn] = useState(false);
-  const [clickOpen, setClickOpen] = useState(false); // Klik ▾: L / R / M menu
-  // Ruler opened from the Zoom button hides again after 3 s untouched
-  // (it stays while zoomed in, so the zoom level is always readable).
+  // The ruler (from the Zoom button or the zoom pill) hides again after 3 s
+  // untouched; while zoomed in, the level stays readable on the small pill.
   useEffect(() => {
     if (!zoomOpen || sliderHot) return undefined;
     const t = setTimeout(() => setZoomOpen(false), 3000);
@@ -1670,7 +1679,11 @@ export default function ViewerPanel({ active = "" }) {
   });
   const zoomed = effZoom > 1.02;
   const camTools = current !== "cam";
-  const rulerOn = camTools && (zoomOpen || zoomed || sliderHot);
+  const rulerOn = camTools && (zoomOpen || sliderHot);
+  // Zoomed with the ruler folded: a small pill on the bottom side away from
+  // what is being looked at (looking at the right half -> pill on the left).
+  const pillOn = camTools && zoomed && !rulerOn;
+  const pillLeft = vis.x + vis.w / 2 > 0.5;
   // Jendela opens in the control area under the viewer, not over the stream.
   const thumbsOn = thumbs && current !== "cam";
   const winStream = useWindowStream({
@@ -1692,7 +1705,7 @@ export default function ViewerPanel({ active = "" }) {
   const MINI_W = full ? 120 : 104;
   const miniH = Math.round(Math.max(36, Math.min(90, MINI_W / miniAspect)));
   // Top-left banners (window bar, slow link) start right of the minimap.
-  const topLeft = (bar ? BAR_W + 4 : 8) + (camTools && zoomed ? MINI_W + 6 : 0);
+  const topLeft = 8 + (camTools && zoomed ? MINI_W + 6 : 0);
   const thumb = zoomed ? getLastFullFrame(current) : null;
 
   return (
@@ -1780,8 +1793,18 @@ export default function ViewerPanel({ active = "" }) {
         </GestureDetector>
         {/* Look controls sit beside (not inside) the gesture view so a drag on
             the slider or a tap on a button never pans the camera. */}
+          {pillOn && (
+            <PressScale
+              onPress={() => setZoomOpen(true)}
+              style={[styles.zoomPill, pillLeft ? { left: 10 } : { right: 34 }]}
+              accessibilityLabel={`Zoom ${effZoom.toFixed(1)}x, ketuk untuk mengatur`}
+            >
+              <MaterialCommunityIcons name="magnify" size={15} color={COLORS.text} />
+              <Text style={styles.zoomPillText}>{effZoom.toFixed(1)}x</Text>
+            </PressScale>
+          )}
           {rulerOn && (
-            <View style={[styles.rulerWrap, bar && styles.shiftForBar]} pointerEvents="box-none">
+            <View style={[styles.rulerWrap]} pointerEvents="box-none">
               <View style={styles.rulerValue} pointerEvents="none">
                 <Text style={styles.rulerValueText}>{effZoom.toFixed(1)}x</Text>
               </View>
@@ -1812,7 +1835,7 @@ export default function ViewerPanel({ active = "" }) {
               the toolbar's Klik ▾ menu; Jendela opens in the control area. */}
           {camTools && zoomed && (
                   <Block
-                    style={[styles.minimap, styles.miniCorner, bar && styles.shiftForBar, { width: MINI_W, height: miniH }]}
+                    style={[styles.minimap, styles.miniCorner, { width: MINI_W, height: miniH }]}
                     onLayout={(e) => {
                       miniRef.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
                     }}
@@ -1838,7 +1861,7 @@ export default function ViewerPanel({ active = "" }) {
                   </Block>
           )}
           {camTools && reticle && (
-            <View style={[styles.lookBar, bar && styles.shiftForBar, { bottom: rulerOn ? RULER_SPACE : 0 }]} pointerEvents="box-none">
+            <View style={[styles.lookBar, { bottom: rulerOn ? RULER_SPACE : pillOn ? 48 : 0 }]} pointerEvents="box-none">
               <Block style={styles.aimWrap}>
                 <Pressable onPress={() => clickAtReticle()} style={styles.aimBtn} hitSlop={4}>
                   <Text style={styles.aimText}>Klik</Text>
@@ -1856,7 +1879,7 @@ export default function ViewerPanel({ active = "" }) {
             </Reanimated.View>
           )}
           {(full || (camTools && zoomed)) && (
-            <Block style={[styles.toolRow, bar && styles.shiftForBar, camTools && zoomed && { top: 12 + miniH }]}>
+            <Block style={[styles.toolRow, camTools && zoomed && { top: 12 + miniH }]}>
               {full && (
                 <Pressable onPress={toggleFull} style={[styles.toolBtn, styles.toolBtnOn]} hitSlop={4} accessibilityLabel="Keluar layar penuh">
                   <Text style={[styles.toolText, styles.toolTextOn]}>✕</Text>
@@ -1870,7 +1893,7 @@ export default function ViewerPanel({ active = "" }) {
               )}
             </Block>
           )}
-        <View style={[styles.overlayTop, bar && styles.shiftForBar]} pointerEvents="none">
+        <View style={[styles.overlayTop]} pointerEvents="none">
           {hintOn && !streamOpen && (
             <Reanimated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={styles.hintPill}>
               <Text style={styles.hint}>{hintText}</Text>
@@ -1962,20 +1985,16 @@ export default function ViewerPanel({ active = "" }) {
             <VideoToggle />
           </Block>
         </MotionView>
-        {bar && (
-          <Block style={styles.bar}>
-            <BarScroll />
-          </Block>
-        )}
+        {/* Scroll rail on the right edge: always there, no menu trip. */}
+        {current !== "cam" && <EdgeRail style={styles.railPos} />}
         {overlay}
         {!full && <TransferPanel style={styles.transferWrap} />}
-        {(monOpen || moreOpen || clickOpen) && (
+        {(monOpen || moreOpen) && (
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={() => {
               setMonOpen(false);
               setMoreOpen(false);
-              setClickOpen(false);
             }}
             accessibilityLabel="Tutup menu"
           />
@@ -1989,24 +2008,6 @@ export default function ViewerPanel({ active = "" }) {
                 pickMonitorChip(id);
                 setMonOpen(false);
               }}
-            />
-          </Block>
-        </MotionView>
-        {/* Klik ▾: which mouse button a tap on the screen clicks. */}
-        <MotionView visible={clickOpen && !typing} kind="pop" origin="bottom left" style={styles.clickPop}>
-          <Block>
-            <MoreMenu
-              onClose={() => setClickOpen(false)}
-              items={[
-                { id: "left", icon: "mouse", label: "Kiri (L)", note: "klik biasa" },
-                { id: "right", icon: "mouse", label: "Kanan (R)", note: "menu konteks" },
-                { id: "middle", icon: "mouse", label: "Tengah (M)", note: "buka di tab baru" },
-              ].map((b) => ({
-                ...b,
-                on: !looking && clickBtn === b.id,
-                // Picking a button also switches to Klik mode.
-                onPress: () => setSel({ clickBtn: b.id, mode: "Click" }),
-              }))}
             />
           </Block>
         </MotionView>
@@ -2024,7 +2025,7 @@ export default function ViewerPanel({ active = "" }) {
                     pickAndSend().catch((err) => Alert.alert("Kirim file", String(err?.message || err)));
                   },
                 },
-                { id: "bar", icon: "gesture-swipe-vertical", label: "Bar scroll", on: bar, onPress: () => setSel({ bar: !bar }) },
+                camTools && { id: "full", icon: "fullscreen", label: "Layar penuh", onPress: toggleFull },
                 camTools && { id: "aim", icon: "crosshairs", label: "Bidik presisi", on: reticle, onPress: () => setReticle((v) => !v) },
                 { id: "fold", icon: fold ? "chevron-up" : "chevron-down", label: fold ? "Tampilkan kontrol" : "Lipat kontrol", on: fold, onPress: () => setSel({ fold: !fold }) },
               ]}
@@ -2032,21 +2033,33 @@ export default function ViewerPanel({ active = "" }) {
           </Block>
         </MotionView>
       </View>
+      {!full && !typing && !looking && (
+        // Klik: which mouse button a tap on the screen clicks, always visible.
+        <View style={styles.mouseRow}>
+          {MOUSE_BTNS.map((b) => (
+            <PressScale
+              key={b.id}
+              onPress={() => setSel({ clickBtn: b.id })}
+              style={[styles.mouseBtn, clickBtn === b.id && styles.mouseBtnOn]}
+              accessibilityLabel={`Tombol mouse ${b.label}`}
+              accessibilityState={{ selected: clickBtn === b.id }}
+            >
+              <Text style={[styles.mouseText, clickBtn === b.id && styles.mouseTextOn]}>{b.label}</Text>
+            </PressScale>
+          ))}
+        </View>
+      )}
       {!full && !typing && (
         <Toolbar
           items={[
-            // Mode stays on the toolbar (used all the time): one tap switches
-            // Klik <-> Lihat; icon + label show the active mode.
+            // Mode is a two-part segment: each half is its own target, so one
+            // tap always lands on the mode it shows (no ▾ inside a button).
             {
               id: "mode",
-              icon: looking ? "eye-outline" : "cursor-default-click-outline",
-              label: looking ? "Lihat" : `Klik · ${CLICK_BTNS.find((b) => b.id === clickBtn)?.label || "L"}`,
-              onPress: () => setSel({ mode: looking ? "Click" : "Look" }),
-              onMenu: () => {
-                setMoreOpen(false);
-                setMonOpen(false);
-                setClickOpen((v) => !v);
-              },
+              segment: [
+                { id: "look", icon: "eye-outline", label: "Lihat", on: looking, onPress: () => setSel({ mode: "Look" }) },
+                { id: "click", icon: "cursor-default-click-outline", label: "Klik", on: !looking, onPress: () => setSel({ mode: "Click" }) },
+              ],
             },
             // One Zoom / Pas layar toggle: at Fit it opens/closes the zoom
             // slider; once zoomed (or in single-window mode) it fits back.
@@ -2071,16 +2084,14 @@ export default function ViewerPanel({ active = "" }) {
                     onPress: () => setZoomOpen((v) => !v),
                   }),
             camTools && { id: "win", icon: "application-outline", label: "Jendela", on: thumbs || !!win, onPress: () => setSel({ thumbs: !thumbs }) },
-            camTools && { id: "full", icon: "fullscreen", label: "Penuh", onPress: toggleFull },
             {
               id: "more",
               icon: "dots-horizontal",
               label: "Lainnya",
               // Lit while a tool from the menu is active, so it is never "lost".
-              on: moreOpen || bar || reticle || fold,
+              on: moreOpen || reticle || fold,
               onPress: () => {
                 setMonOpen(false);
-                setClickOpen(false);
                 setMoreOpen((v) => !v);
               },
             },
@@ -2169,7 +2180,6 @@ const styles = StyleSheet.create({
   streamPop: { position: "absolute", top: 4, left: 0, right: 0 },
   clickSeg: { position: "absolute", left: 6, bottom: 6, flexDirection: "row", gap: 4, backgroundColor: "rgba(22,22,24,0.7)", borderRadius: 999, padding: 3 },
   clickSegBtn: { width: 34, height: 26, borderRadius: 999, backgroundColor: "rgba(44,44,48,0.9)", alignItems: "center", justifyContent: "center" },
-  shiftForBar: { left: BAR_W + 4 },
   toolbar: { flexDirection: "row", alignItems: "center", gap: 6, height: TOOLBAR_H, paddingHorizontal: 8, marginBottom: 6 },
   tbBtn: { flex: 1, minWidth: 0, height: TOOLBAR_H, paddingHorizontal: 2, borderRadius: 10, backgroundColor: COLORS.card, alignItems: "center", justifyContent: "center", gap: 2 },
   tbBtnOn: { backgroundColor: "rgba(94,92,230,0.22)" },
@@ -2177,8 +2187,19 @@ const styles = StyleSheet.create({
   tbLabel: { color: COLORS.muted, fontSize: 10, fontWeight: "600" },
   tbLabelOn: { color: COLORS.accent, fontWeight: "700" },
   morePop: { position: "absolute", right: 0, bottom: 6, width: 220 },
-  clickPop: { position: "absolute", left: 0, bottom: 6, width: 230 },
-  tbIconRow: { flexDirection: "row", alignItems: "center", gap: 0 },
+  tbSeg: { flex: 2, flexDirection: "row", height: TOOLBAR_H, padding: 3, gap: 3, borderRadius: 12, backgroundColor: COLORS.card },
+  tbSegBtn: { flex: 1, borderRadius: 9, alignItems: "center", justifyContent: "center", gap: 2 },
+  tbSegOn: { backgroundColor: COLORS.fill },
+  tbSegLabelOn: { color: "#ffffff", fontWeight: "700" },
+  mouseRow: { flexDirection: "row", gap: 4, padding: 3, marginHorizontal: 8, marginBottom: 6, height: MOUSE_ROW_H, borderRadius: 12, backgroundColor: COLORS.card },
+  mouseBtn: { flex: 1, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+  mouseBtnOn: { backgroundColor: COLORS.fill },
+  mouseText: { color: COLORS.muted, fontSize: 13, fontWeight: "600" },
+  mouseTextOn: { color: "#ffffff", fontWeight: "800" },
+  zoomPill: { position: "absolute", bottom: 10, flexDirection: "row", alignItems: "center", gap: 4, height: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: "rgba(22,22,24,0.9)", borderWidth: 1, borderColor: COLORS.line },
+  // Below the fps/sound pill in the top-right corner.
+  railPos: { top: 40, bottom: 8 },
+  zoomPillText: { color: COLORS.text, fontSize: 13, fontWeight: "800" },
   miniCorner: { position: "absolute", left: 6, top: 6 },
   aimWrap: { alignSelf: "flex-start" },
   moreBox: { backgroundColor: "rgba(28,28,31,0.97)", borderRadius: 14, borderWidth: 1, borderColor: "#3a3a3e", padding: 6, gap: 2 },
@@ -2265,7 +2286,6 @@ const styles = StyleSheet.create({
   zoomBadgeText: { color: "#fed7aa", fontWeight: "800", fontSize: 12 },
   minimap: { backgroundColor: "rgba(22,22,24,0.85)", borderRadius: 6, borderWidth: 1, borderColor: "#3a3a3e", overflow: "hidden" },
   viewport: { position: "absolute", borderWidth: 2, borderColor: "#7c7aff", backgroundColor: "rgba(124,122,255,0.18)" },
-  bar: { position: "absolute", left: 0, top: 0, bottom: 0, width: BAR_W },
   thumbWrap: { position: "absolute", left: 6, right: 6, bottom: 6 },
   error: { color: COLORS.danger, paddingHorizontal: 8, textAlign: "center", fontSize: 12 },
   btnRow: { flexDirection: "row", gap: 6, height: PAD_BTN_H },

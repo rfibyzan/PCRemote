@@ -87,8 +87,8 @@ const BAR_GAIN = 5; // wheel units per px at speed 1 (same feel as before)
 const THUMB_H = 56;
 const BTN_STEP = 240; // ▲ / ▼ = two notches, always page up / page down
 
-export function BarScroll() {
-  useScrollPref(); // load early; reads use getScrollPref()
+/** Drag-to-wheel on a track: notches while dragging, fling after release. */
+function useWheelDrag() {
   const thumbY = useSharedValue(0);
   const trackH = useRef(0);
   const drag = useRef(null);
@@ -171,42 +171,81 @@ export function BarScroll() {
   }
 
   const thumbStyle = useAnimatedStyle(() => ({ transform: [{ translateY: thumbY.value }] }));
-  const down = pill < 0; // negative wheel = view moves down the page
+  return { onStart, onMove, onEnd, thumbStyle, trackH, pill };
+}
+
+/** Touch zone of the idle rail (wider than what is drawn) and its open width. */
+export const RAIL_ZONE = 26;
+export const RAIL_W = 44;
+const RAIL_HIDE_MS = 1500;
+
+/**
+ * Scroll rail on the viewer's right edge, always there (no menu trip).
+ * Idle it is a thin handle; touching it opens the full rail (▲, drag track,
+ * ▼) until it has been left alone for a moment. Dragging scrolls the PC
+ * like the old left bar: notches while moving, a fling after release.
+ */
+export function EdgeRail({ style }) {
+  useScrollPref(); // load early; reads use getScrollPref()
+  const w = useWheelDrag();
+  const [open, setOpen] = useState(false);
+  const hideT = useRef(null);
+  useEffect(() => () => hideT.current && clearTimeout(hideT.current), []);
+
+  function hold() {
+    if (hideT.current) clearTimeout(hideT.current);
+    hideT.current = null;
+    setOpen(true);
+  }
+  function letGo() {
+    if (hideT.current) clearTimeout(hideT.current);
+    hideT.current = setTimeout(() => setOpen(false), RAIL_HIDE_MS);
+  }
+  function step(dy) {
+    hold();
+    send(msg.scroll(0, dy));
+    letGo();
+  }
+  const down = w.pill < 0; // negative wheel = view moves down the page
 
   return (
-    <View style={styles.wrap}>
-      <View style={styles.strip}>
-        <Pressable onPress={() => send(msg.scroll(0, BTN_STEP))} style={styles.btn} hitSlop={4} accessibilityLabel="Scroll ke atas">
-          <Text style={styles.btnText}>▲</Text>
-        </Pressable>
+    <View style={[styles.railZone, { width: open ? RAIL_W : RAIL_ZONE }, style]} pointerEvents="box-none">
+      <View style={[styles.rail, open && styles.railOpen]}>
+        {open && (
+          <Pressable onPress={() => step(BTN_STEP)} style={styles.railBtn} accessibilityLabel="Scroll ke atas">
+            <Text style={styles.btnText}>▲</Text>
+          </Pressable>
+        )}
         <View
-          style={styles.track}
-          onLayout={(e) => (trackH.current = e.nativeEvent.layout.height)}
-          onTouchStart={onStart}
-          onTouchMove={onMove}
-          onTouchEnd={onEnd}
-          onTouchCancel={onEnd}
+          style={styles.railTrack}
+          onLayout={(e) => (w.trackH.current = e.nativeEvent.layout.height)}
+          onTouchStart={(e) => {
+            hold();
+            w.onStart(e);
+          }}
+          onTouchMove={w.onMove}
+          onTouchEnd={() => {
+            w.onEnd();
+            letGo();
+          }}
+          onTouchCancel={() => {
+            w.onEnd();
+            letGo();
+          }}
+          accessibilityLabel="Rel scroll, geser naik atau turun"
         >
-          <View style={styles.ticks} pointerEvents="none">
-            {Array.from({ length: 11 }).map((_, i) => (
-              <View key={i} style={styles.tick} />
-            ))}
-          </View>
-          <View style={styles.home} pointerEvents="none" />
-          <Reanimated.View style={[styles.thumb, thumbStyle]} pointerEvents="none">
-            <View style={styles.grip} />
-            <View style={styles.grip} />
-            <View style={styles.grip} />
-          </Reanimated.View>
+          <Reanimated.View style={[open ? styles.railThumb : styles.railIdle, w.thumbStyle]} pointerEvents="none" />
         </View>
-        <Pressable onPress={() => send(msg.scroll(0, -BTN_STEP))} style={styles.btn} hitSlop={4} accessibilityLabel="Scroll ke bawah">
-          <Text style={styles.btnText}>▼</Text>
-        </Pressable>
+        {open && (
+          <Pressable onPress={() => step(-BTN_STEP)} style={styles.railBtn} accessibilityLabel="Scroll ke bawah">
+            <Text style={styles.btnText}>▼</Text>
+          </Pressable>
+        )}
       </View>
-      {pill !== 0 && (
-        <View style={styles.pill} pointerEvents="none">
+      {w.pill !== 0 && (
+        <View style={styles.railPill} pointerEvents="none">
           <Text style={styles.pillText}>
-            {Math.abs(pill)} notch ke {down ? "bawah" : "atas"}
+            {down ? "↓" : "↑"} {Math.abs(w.pill)}
           </Text>
         </View>
       )}
@@ -249,33 +288,17 @@ export function ScrollSettings() {
   );
 }
 
-export const BAR_W = 52;
-
 const styles = StyleSheet.create({
-  wrap: { flex: 1 },
-  strip: {
-    position: "absolute",
-    left: 2,
-    top: 4,
-    bottom: 4,
-    width: BAR_W - 4,
-    borderRadius: 14,
-    backgroundColor: "rgba(22,22,24,0.85)",
-    borderWidth: 1,
-    borderColor: "#3a3a3e",
-    padding: 4,
-    alignItems: "center",
-  },
-  btn: { width: 40, height: 44, borderRadius: 10, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
-  btnText: { color: COLORS.text, fontWeight: "800", fontSize: 16 },
-  track: { flex: 1, width: 40, marginVertical: 6, borderRadius: 14, backgroundColor: "rgba(44,44,48,0.7)", alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  ticks: { ...StyleSheet.absoluteFillObject, justifyContent: "space-evenly", alignItems: "center" },
-  tick: { width: 12, height: 1, backgroundColor: "#3a3a3e" },
-  home: { position: "absolute", width: 30, height: THUMB_H, borderRadius: 14, borderWidth: 1, borderColor: "#48484d" },
-  thumb: { width: 32, height: THUMB_H, borderRadius: 16, backgroundColor: COLORS.accent, alignItems: "center", justifyContent: "center", gap: 5 },
-  grip: { width: 14, height: 2, borderRadius: 1, backgroundColor: COLORS.bg },
-  pill: { position: "absolute", left: BAR_W + 6, bottom: 10, backgroundColor: "rgba(22,22,24,0.88)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
-  pillText: { color: COLORS.accent, fontSize: 11, fontWeight: "800" },
+  railZone: { position: "absolute", right: 0, top: 8, bottom: 8, alignItems: "flex-end" },
+  rail: { flex: 1, width: RAIL_ZONE, alignItems: "center", borderRadius: 16 },
+  railOpen: { width: RAIL_W - 4, marginRight: 2, padding: 3, backgroundColor: "rgba(10,10,12,0.82)", borderWidth: 1, borderColor: "#3a3a3e" },
+  railBtn: { width: 34, height: 40, borderRadius: 10, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
+  btnText: { color: COLORS.text, fontWeight: "800", fontSize: 14 },
+  railTrack: { flex: 1, alignSelf: "stretch", marginVertical: 4, alignItems: "center", justifyContent: "center" },
+  railIdle: { width: 5, height: 72, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.32)" },
+  railThumb: { width: 26, height: THUMB_H, borderRadius: 13, backgroundColor: "#5e5ce6" },
+  railPill: { position: "absolute", right: RAIL_W + 6, top: "45%", backgroundColor: "rgba(22,22,24,0.9)", borderRadius: 999, paddingVertical: 5, paddingHorizontal: 11 },
+  pillText: { color: COLORS.text, fontSize: 13, fontWeight: "800" },
   set: { marginTop: 6, backgroundColor: COLORS.card, borderRadius: 12, padding: 10, gap: 6, borderWidth: 1, borderColor: "#3a3a3e" },
   setHead: { color: COLORS.muted, fontSize: 10, fontWeight: "800", letterSpacing: 0.5 },
   setRow: { flexDirection: "row", alignItems: "center", gap: 8 },

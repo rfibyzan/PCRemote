@@ -31,12 +31,19 @@ export function fitCanvas(vw, vh, aspect) {
   return { bw, bh, ox: (w - bw) / 2, oy: (h - bh) / 2 };
 }
 
-/** Largest translation that still keeps the canvas covering the view. */
+/**
+ * Largest translation. At Fit the canvas stays centred. Zoomed in, a canvas
+ * edge may come as far as the view centre, so a corner (tray, Start, a
+ * close button) can sit mid-view instead of pinned under the viewer's
+ * overlays; beyond the monitor the view is black. The extra reach grows in
+ * over the first 0.5x of zoom, so a slight zoom barely loosens the edges.
+ */
 export function maxPan(s, bw, bh, vw, vh) {
   "worklet";
+  const k = Math.max(0, Math.min(1, (s - 1) / 0.5));
   return {
-    mx: Math.max(0, (s * bw - vw) / 2),
-    my: Math.max(0, (s * bh - vh) / 2),
+    mx: Math.max(0, (s * bw - vw) / 2, (k * s * bw) / 2),
+    my: Math.max(0, (s * bh - vh) / 2, (k * s * bh) / 2),
   };
 }
 

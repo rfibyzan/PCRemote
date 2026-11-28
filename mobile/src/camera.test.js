@@ -65,9 +65,11 @@ ok(near(under.x, before.x) && near(under.y, before.y), "focal move pans content 
 ok(near(pinchCam(ID, f0, f0, 100, VW, VH).s, 8), "max zoom 8");
 ok(near(pinchCam(ID, f0, f0, 0.1, VW, VH).s, 1), "min zoom 1 (Fit)");
 
-// clamp keeps canvas covering the view
+// zoomed: the canvas edge may reach the view centre (corners can be centred)
 const c = clampCam({ s: 2, tx: 9999, ty: -9999 }, fit.bw, fit.bh, VW, VH);
-ok(near(c.tx, 200) && near(c.ty, -75), "clampCam limits pan to edges");
+ok(near(c.tx, fit.bw) && near(c.ty, -fit.bh), "clampCam lets a zoomed edge reach the view centre");
+const cs = clampCam({ s: 1.1, tx: 9999, ty: 0 }, fit.bw, fit.bh, VW, VH);
+ok(near(cs.tx, Math.max((1.1 * fit.bw - VW) / 2, 0.2 * 1.1 * fit.bw / 2)), "slight zoom: extra reach grows in");
 const c1 = clampCam({ s: 1, tx: 30, ty: 30 }, fit.bw, fit.bh, VW, VH);
 ok(near(c1.tx, 0) && near(c1.ty, 0), "at Fit the canvas is centred");
 
@@ -83,7 +85,7 @@ ok(near(n.z, 4) && near(n.cx, 0.3) && near(n.cy, 0.6), "camFor centres the reque
 const cf2 = normToCam(n, fit, VW, VH);
 ok(near(cf2.tx, cf.tx) && near(cf2.ty, cf.ty), "norm -> cam round trip");
 const edge = camToNorm(camFor(2, 0, 0, fit, VW, VH), fit, VW, VH);
-ok(edge.cx > 0.24 && edge.cy > 0.0, "camFor clamps at monitor corner");
+ok(near(edge.cx, 0) && near(edge.cy, 0), "camFor can centre a monitor corner when zoomed");
 
 // visible rect at 2x around centre
 const v2 = visibleRect(camFor(2, 0.5, 0.5, fit, VW, VH), fit, VW, VH);
