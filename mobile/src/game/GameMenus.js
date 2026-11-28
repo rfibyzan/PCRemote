@@ -11,6 +11,7 @@ import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PressScale, popIn } from "../motion";
 import { CONTROL_DEFS, CONTROL_IDS, LIMITS, chromeBox, controlOpacity } from "./layout";
+import { setAudioOn, useAudio } from "../audio";
 
 // Same neutral grey + indigo theme as PAD/TYPE/WIN (2026-10-15).
 const ACCENT = "#5e5ce6"; // selected fill
@@ -215,6 +216,15 @@ export function SettingsSheet({ layout, onChange, onClose, onReset, streamContro
   // Landscape edge-to-edge: keep the sheet clear of the nav bar and the
   // camera cutout, or its last rows (Stream, Reset) end up behind them.
   const insets = useSafeAreaInsets();
+  // Same PC-sound state as the speaker button on the Layar tab.
+  const snd = useAudio();
+  const sndHint = !snd.supported
+    ? "Suara PC butuh versi APK yang punya pemutar audio."
+    : !snd.agent
+      ? "Agent PC yang tersambung belum mendukung suara."
+      : snd.on && snd.error
+        ? `Suara PC: ${snd.error}`
+        : "";
   const pad = {
     paddingTop: insets.top + 8,
     paddingBottom: insets.bottom + 8,
@@ -241,6 +251,12 @@ export function SettingsSheet({ layout, onChange, onClose, onReset, streamContro
               <Chip icon="monitor" label="Tampilkan layar PC" active={layout.showStream} onPress={() => set({ showStream: !layout.showStream })} />
               <Chip icon="vibrate" label="Getar" active={layout.haptics} onPress={() => set({ haptics: !layout.haptics })} />
               <Chip
+                icon={snd.on ? "volume-high" : "volume-off"}
+                label="Suara PC"
+                active={snd.on}
+                onPress={() => setAudioOn(!snd.on)}
+              />
+              <Chip
                 icon="dots-horizontal"
                 label="Ciutkan menu"
                 active={Boolean(layout.chrome?.collapsed)}
@@ -248,6 +264,7 @@ export function SettingsSheet({ layout, onChange, onClose, onReset, streamContro
               />
             </View>
           </View>
+          {!!sndHint && <Text style={styles.hint}>{sndHint}</Text>}
 
           <Text style={styles.section}>Analog</Text>
           <View style={styles.group}>
