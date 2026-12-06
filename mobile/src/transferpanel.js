@@ -40,7 +40,7 @@ function Row({ tr }) {
       <MaterialCommunityIcons
         name={tr.status === "error" ? "alert-circle-outline" : tr.dir === "out" ? "arrow-up-circle-outline" : "arrow-down-circle-outline"}
         size={20}
-        color={tr.status === "error" ? COLORS.danger : tr.status === "done" ? COLORS.ok : COLORS.accent}
+        color={tr.status === "error" ? COLORS.danger : tr.status === "done" ? COLORS.ok : COLORS.text}
       />
       <View style={styles.mid}>
         <Text style={styles.name} numberOfLines={1}>{tr.name}</Text>
@@ -58,7 +58,7 @@ function Row({ tr }) {
           </Pressable>
           {!tr.saved && (
             <Pressable disabled={busy} onPress={() => run(saveReceived)} style={[styles.act, styles.actMain]} hitSlop={4}>
-              <Text style={styles.actText}>Simpan</Text>
+              <Text style={[styles.actText, styles.actMainText]}>Simpan</Text>
             </Pressable>
           )}
         </>
@@ -85,15 +85,16 @@ export default function TransferPanel({ style }) {
 }
 
 const styles = StyleSheet.create({
-  box: { backgroundColor: "rgba(22,22,24,0.96)", borderRadius: 14, borderWidth: 1, borderColor: "#3a3a3e", paddingVertical: 4, paddingHorizontal: 10 },
+  box: { backgroundColor: "rgba(9,9,11,0.96)", borderRadius: 14, borderWidth: 1, borderColor: COLORS.line, paddingVertical: 4, paddingHorizontal: 10 },
   row: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 },
   mid: { flex: 1, minWidth: 0, gap: 2 },
   name: { color: COLORS.text, fontSize: 13, fontWeight: "600" },
   line: { color: COLORS.muted, fontSize: 11 },
   lineErr: { color: COLORS.danger },
-  bar: { height: 4, borderRadius: 2, backgroundColor: "#2c2c30", overflow: "hidden", marginTop: 2 },
-  barFill: { height: 4, borderRadius: 2, backgroundColor: COLORS.accent },
+  bar: { height: 4, borderRadius: 2, backgroundColor: COLORS.chip, overflow: "hidden", marginTop: 2 },
+  barFill: { height: 4, borderRadius: 2, backgroundColor: COLORS.text },
   act: { height: 30, paddingHorizontal: 10, borderRadius: 8, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
   actMain: { backgroundColor: COLORS.fill },
-  actText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },
+  actText: { color: COLORS.text, fontSize: 12, fontWeight: "700" },
+  actMainText: { color: COLORS.onFill },
 });

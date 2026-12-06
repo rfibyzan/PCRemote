@@ -2,7 +2,7 @@
   "expo": {
     "name": "PC Remote",
     "slug": "pc-remote",
-    "version": "1.6.8",
+    "version": "1.6.9",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "scheme": "pcremote",
@@ -11,19 +11,19 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0b1220"
+      "backgroundColor": "#09090b"
     },
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "package": "com.hyte70.pcremote",
-      "versionCode": 31,
+      "versionCode": 32,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundImage": "./assets/adaptive-bg.png",
         "monochromeImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#4f4dd6"
+        "backgroundColor": "#09090b"
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
@@ -56,7 +56,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0b1220",
+          "backgroundColor": "#09090b",
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain"

@@ -15,15 +15,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PressScale, popIn } from "../motion";
 import { CONTROL_DEFS, CONTROL_IDS, LIMITS, chromeBox, controlOpacity } from "./layout";
 import { setAudioOn, useAudio } from "../audio";
+import { COLORS } from "../components";
 
-// Same neutral grey + indigo theme as PAD/TYPE/WIN (2026-10-15).
-const ACCENT = "#5e5ce6"; // selected fill
-const ACCENT_TEXT = "#a5a1ff"; // accent on dark
-const PANEL = "rgba(18,18,20,0.96)";
-const BORDER = "#2c2c30";
-const TEXT = "#f2f2f5";
-const MUTED = "#8e8e93";
-const DANGER = "#ff6961";
+const PANEL = "rgba(9,9,11,0.96)";
 
 const pct = (v) => `${Math.round(v * 100)}%`;
 
@@ -165,16 +159,16 @@ export function GameChrome({ chrome, W, H, onExit, onSettings, onEdit, editMode 
     return (
       <View style={[styles.chromeAbs, pos]} onLayout={onLayout} {...responder.panHandlers}>
         <View style={[styles.chrome, styles.chromeEdit]} pointerEvents="none">
-          <MaterialCommunityIcons name="drag" size={16} color={ACCENT_TEXT} style={styles.chromeGrip} />
+          <MaterialCommunityIcons name="drag" size={16} color={COLORS.text} style={styles.chromeGrip} />
           {collapsed ? (
             <View style={styles.chromeBtn}>
-              <MaterialCommunityIcons name="dots-horizontal" size={20} color={TEXT} />
+              <MaterialCommunityIcons name="dots-horizontal" size={20} color={COLORS.text} />
             </View>
           ) : (
             <>
-              <View style={styles.chromeBtn}><MaterialCommunityIcons name="close" size={18} color={TEXT} /></View>
-              <View style={styles.chromeBtn}><MaterialCommunityIcons name="cog-outline" size={18} color={TEXT} /></View>
-              <View style={styles.chromeBtn}><MaterialCommunityIcons name="gamepad-square-outline" size={18} color={TEXT} /></View>
+              <View style={styles.chromeBtn}><MaterialCommunityIcons name="close" size={18} color={COLORS.text} /></View>
+              <View style={styles.chromeBtn}><MaterialCommunityIcons name="cog-outline" size={18} color={COLORS.text} /></View>
+              <View style={styles.chromeBtn}><MaterialCommunityIcons name="gamepad-square-outline" size={18} color={COLORS.text} /></View>
             </>
           )}
         </View>
@@ -187,17 +181,17 @@ export function GameChrome({ chrome, W, H, onExit, onSettings, onEdit, editMode 
       {showGroup ? (
         <Animated.View key="group" entering={popIn} style={styles.chrome}>
           <PressScale onPress={act(onExit)} style={styles.chromeBtn} hitSlop={6}>
-            <MaterialCommunityIcons name="close" size={18} color={TEXT} />
+            <MaterialCommunityIcons name="close" size={18} color={COLORS.text} />
           </PressScale>
           <PressScale onPress={act(onSettings)} style={styles.chromeBtn} hitSlop={6}>
-            <MaterialCommunityIcons name="cog-outline" size={18} color={TEXT} />
+            <MaterialCommunityIcons name="cog-outline" size={18} color={COLORS.text} />
           </PressScale>
           <PressScale onPress={act(onEdit)} style={styles.chromeBtn} hitSlop={6}>
-            <MaterialCommunityIcons name="gamepad-square-outline" size={18} color={TEXT} />
+            <MaterialCommunityIcons name="gamepad-square-outline" size={18} color={COLORS.text} />
           </PressScale>
           {collapsed && (
             <Pressable onPress={() => { clearTimer(); setOpen(false); }} style={styles.chromeBtn} hitSlop={6}>
-              <MaterialCommunityIcons name="chevron-left" size={18} color={MUTED} />
+              <MaterialCommunityIcons name="chevron-left" size={18} color={COLORS.muted} />
             </Pressable>
           )}
         </Animated.View>
@@ -211,7 +205,7 @@ export function GameChrome({ chrome, W, H, onExit, onSettings, onEdit, editMode 
             style={[styles.chrome, styles.chromeDot]}
             hitSlop={8}
           >
-            <MaterialCommunityIcons name="dots-horizontal" size={20} color={TEXT} />
+            <MaterialCommunityIcons name="dots-horizontal" size={20} color={COLORS.text} />
           </PressScale>
         </Animated.View>
       )}
@@ -250,7 +244,7 @@ export function EditToolbar({ layout, selected, position = "bottom", onResize, o
               onValue={onOpacityGlobal}
             />
             <PressScale onPress={onHide} style={styles.editBtn} accessibilityLabel="Sembunyikan tombol ini">
-              <MaterialCommunityIcons name="eye-off-outline" size={16} color={TEXT} />
+              <MaterialCommunityIcons name="eye-off-outline" size={16} color={COLORS.text} />
               <Text style={styles.editBtnText}>Sembunyikan</Text>
             </PressScale>
           </>
@@ -259,13 +253,13 @@ export function EditToolbar({ layout, selected, position = "bottom", onResize, o
         )}
         <View style={styles.editSpacer} />
         <PressScale onPress={onReset} style={[styles.editBtn, styles.editBtnDanger]} accessibilityLabel="Reset tata letak">
-          <MaterialCommunityIcons name="restore" size={17} color={DANGER} />
+          <MaterialCommunityIcons name="restore" size={17} color={COLORS.danger} />
         </PressScale>
         <PressScale onPress={onCancel} style={styles.editBtn} accessibilityLabel="Batal">
           <Text style={styles.editBtnText}>Batal</Text>
         </PressScale>
         <PressScale onPress={onSave} style={[styles.editBtn, styles.editBtnPrimary]} accessibilityLabel="Simpan">
-          <MaterialCommunityIcons name="check" size={16} color="#ffffff" />
+          <MaterialCommunityIcons name="check" size={16} color={COLORS.onFill} />
           <Text style={[styles.editBtnText, styles.editBtnTextPrimary]}>Simpan</Text>
         </PressScale>
       </View>
@@ -362,7 +356,7 @@ export function SettingsSheet({ layout, onChange, onClose, onReset, streamContro
         <View style={styles.sheetHead}>
           <Text style={styles.sheetTitle}>Pengaturan gamepad</Text>
           <PressScale onPress={onClose} style={styles.closeBtn} accessibilityLabel="Tutup pengaturan">
-            <MaterialCommunityIcons name="close" size={18} color={TEXT} />
+            <MaterialCommunityIcons name="close" size={18} color={COLORS.text} />
           </PressScale>
         </View>
         <View style={styles.sheetCols}>
@@ -375,13 +369,13 @@ export function SettingsSheet({ layout, onChange, onClose, onReset, streamContro
                 accessibilityRole="tab"
                 accessibilityState={{ selected: section === s.id }}
               >
-                <MaterialCommunityIcons name={s.icon} size={16} color={section === s.id ? ACCENT_TEXT : MUTED} />
+                <MaterialCommunityIcons name={s.icon} size={16} color={section === s.id ? COLORS.text : COLORS.muted} />
                 <Text style={[styles.navText, section === s.id && styles.navTextOn]} numberOfLines={1}>{s.label}</Text>
               </Pressable>
             ))}
             <View style={styles.navSpacer} />
             <Pressable onPress={onReset} style={styles.navReset} accessibilityLabel="Reset semua ke default">
-              <MaterialCommunityIcons name="restore" size={15} color={DANGER} />
+              <MaterialCommunityIcons name="restore" size={15} color={COLORS.danger} />
               <Text style={styles.navResetText}>Reset semua</Text>
             </Pressable>
           </View>
@@ -397,25 +391,25 @@ export function SettingsSheet({ layout, onChange, onClose, onReset, streamContro
 
 const styles = StyleSheet.create({
   stepper: { flexDirection: "row", alignItems: "center", gap: 4 },
-  stepBtn: { width: 36, height: 34, borderRadius: 10, backgroundColor: "#2c2c30", alignItems: "center", justifyContent: "center" },
-  stepBtnText: { color: TEXT, fontSize: 17, fontWeight: "500", marginTop: -2 },
+  stepBtn: { width: 36, height: 34, borderRadius: 10, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, alignItems: "center", justifyContent: "center" },
+  stepBtnText: { color: COLORS.text, fontSize: 17, fontWeight: "500", marginTop: -2 },
   stepValueBox: { minWidth: 48, height: 34, alignItems: "center", justifyContent: "center", paddingHorizontal: 2 },
-  stepValue: { color: ACCENT_TEXT, fontSize: 13, fontWeight: "700", textAlign: "center" },
-  switch: { width: 44, height: 26, borderRadius: 13, backgroundColor: "#3a3a3e", padding: 3, justifyContent: "center" },
-  switchOn: { backgroundColor: ACCENT },
-  knob: { width: 20, height: 20, borderRadius: 10, backgroundColor: "#ffffff" },
-  knobOn: { alignSelf: "flex-end" },
-  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: "#48484d", alignItems: "center", justifyContent: "center" },
-  radioOn: { borderColor: ACCENT },
-  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: ACCENT },
+  stepValue: { color: COLORS.text, fontSize: 13, fontWeight: "700", textAlign: "center" },
+  switch: { width: 44, height: 26, borderRadius: 13, backgroundColor: COLORS.chip, padding: 3, justifyContent: "center" },
+  switchOn: { backgroundColor: COLORS.fill },
+  knob: { width: 20, height: 20, borderRadius: 10, backgroundColor: COLORS.muted },
+  knobOn: { alignSelf: "flex-end", backgroundColor: COLORS.onFill },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: COLORS.dim, alignItems: "center", justifyContent: "center" },
+  radioOn: { borderColor: COLORS.fill },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: COLORS.fill },
   setRow: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 6 },
-  setRowSep: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#3a3a3e" },
+  setRowSep: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.line },
   rowPressed: { opacity: 0.6 },
   rowText: { flex: 1, minWidth: 0 },
-  rowLabel: { color: TEXT, fontSize: 14, fontWeight: "400" },
-  rowNote: { color: MUTED, fontSize: 11, marginTop: 1 },
+  rowLabel: { color: COLORS.text, fontSize: 14, fontWeight: "400" },
+  rowNote: { color: COLORS.muted, fontSize: 11, marginTop: 1 },
   chromeAbs: { position: "absolute" },
-  chromeEdit: { borderWidth: 2, borderColor: ACCENT, borderStyle: "dashed" },
+  chromeEdit: { borderWidth: 2, borderColor: COLORS.text, borderStyle: "dashed" },
   chromeGrip: { marginLeft: 6, marginRight: 2 },
   chromeDot: { width: 48, height: 40, justifyContent: "center", paddingHorizontal: 0 },
   chrome: {
@@ -425,40 +419,40 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     paddingVertical: 4,
     borderRadius: 999,
-    backgroundColor: "rgba(18,18,20,0.6)",
+    backgroundColor: "rgba(9,9,11,0.6)",
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.12)",
   },
   chromeBtn: { width: 44, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.08)" },
   editWrap: { position: "absolute" },
-  editBar: { height: 56, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, borderRadius: 16, backgroundColor: PANEL, borderWidth: 1, borderColor: BORDER },
-  selTag: { height: 36, minWidth: 48, paddingHorizontal: 10, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: "#26254a", borderWidth: 1, borderColor: ACCENT },
-  selTagText: { color: ACCENT_TEXT, fontSize: 13, fontWeight: "700" },
-  editSep: { width: 1, height: 28, backgroundColor: "#3a3a3e", marginHorizontal: 2 },
-  editLabel: { color: MUTED, fontSize: 12 },
-  editHint: { color: TEXT, fontSize: 13, flexShrink: 1, marginLeft: 4 },
+  editBar: { height: 56, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, borderRadius: 16, backgroundColor: PANEL, borderWidth: 1, borderColor: COLORS.line },
+  selTag: { height: 36, minWidth: 48, paddingHorizontal: 10, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: COLORS.chip, borderWidth: 1, borderColor: COLORS.line },
+  selTagText: { color: COLORS.text, fontSize: 13, fontWeight: "700" },
+  editSep: { width: 1, height: 28, backgroundColor: COLORS.line, marginHorizontal: 2 },
+  editLabel: { color: COLORS.muted, fontSize: 12 },
+  editHint: { color: COLORS.text, fontSize: 13, flexShrink: 1, marginLeft: 4 },
   editSpacer: { flex: 1 },
-  editBtn: { height: 36, minWidth: 40, paddingHorizontal: 12, borderRadius: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, backgroundColor: "#2c2c30" },
-  editBtnDanger: { backgroundColor: "rgba(255,105,97,0.14)", paddingHorizontal: 10 },
-  editBtnPrimary: { backgroundColor: ACCENT },
-  editBtnText: { color: TEXT, fontSize: 13, fontWeight: "500" },
-  editBtnTextPrimary: { color: "#ffffff", fontWeight: "700" },
+  editBtn: { height: 36, minWidth: 40, paddingHorizontal: 12, borderRadius: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, backgroundColor: COLORS.chip },
+  editBtnDanger: { backgroundColor: "rgba(239,68,68,0.14)", paddingHorizontal: 10 },
+  editBtnPrimary: { backgroundColor: COLORS.fill },
+  editBtnText: { color: COLORS.text, fontSize: 13, fontWeight: "500" },
+  editBtnTextPrimary: { color: COLORS.onFill, fontWeight: "700" },
   sheetWrap: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.5)" },
   // Full height of the inset-padded wrap (capped): never under the system bars.
-  sheet: { width: 640, maxWidth: "94%", height: "100%", maxHeight: 400, backgroundColor: PANEL, borderRadius: 18, borderWidth: 1, borderColor: BORDER, overflow: "hidden" },
+  sheet: { width: 640, maxWidth: "94%", height: "100%", maxHeight: 400, backgroundColor: PANEL, borderRadius: 18, borderWidth: 1, borderColor: COLORS.line, overflow: "hidden" },
   sheetHead: { height: 52, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 18, paddingRight: 10 },
-  sheetTitle: { color: TEXT, fontSize: 16, fontWeight: "700" },
-  closeBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: "#2c2c30", alignItems: "center", justifyContent: "center" },
+  sheetTitle: { color: COLORS.text, fontSize: 16, fontWeight: "700" },
+  closeBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
   sheetCols: { flex: 1, flexDirection: "row", paddingBottom: 10 },
   nav: { width: 150, paddingHorizontal: 10, gap: 4 },
   navItem: { height: 40, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, borderRadius: 10 },
-  navItemOn: { backgroundColor: "#2c2c30" },
-  navText: { color: "#c7c7cc", fontSize: 14 },
-  navTextOn: { color: ACCENT_TEXT, fontWeight: "700" },
+  navItemOn: { backgroundColor: COLORS.chip },
+  navText: { color: COLORS.muted, fontSize: 14 },
+  navTextOn: { color: COLORS.text, fontWeight: "700" },
   navSpacer: { flex: 1 },
   navReset: { height: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10 },
-  navResetText: { color: DANGER, fontSize: 13 },
-  colSep: { width: StyleSheet.hairlineWidth, backgroundColor: "#3a3a3e", marginBottom: 4 },
+  navResetText: { color: COLORS.danger, fontSize: 13 },
+  colSep: { width: StyleSheet.hairlineWidth, backgroundColor: COLORS.line, marginBottom: 4 },
   sheetScroll: { flex: 1 },
   sheetBody: { paddingHorizontal: 16, paddingBottom: 8 },
   streamBox: { paddingTop: 6, gap: 8 },

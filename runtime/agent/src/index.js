@@ -81,7 +81,7 @@ async function pairQrSvg() {
   const text = pairUri();
   if (qrCache.text === text) return qrCache.svg;
   try {
-    const svg = await QRCode.toString(text, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#0b1220", light: "#ffffff" } });
+    const svg = await QRCode.toString(text, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#09090b", light: "#fafafa" } });
     qrCache.text = text;
     qrCache.svg = svg;
     return svg;
@@ -205,7 +205,7 @@ function updateBanner() {
   const notes = `<a href="${escapeHtml(u.url)}" target="_blank" rel="noopener">Catatan rilis ›</a>`;
   if (!u.asset) return `<div class="update"><span>Versi baru ${escapeHtml(u.tag)} tersedia</span>${notes}</div>`;
   const mb = u.asset.size ? ` · ${(u.asset.size / 1048576).toFixed(0)} MB` : "";
-  return `<div class="update"><span class="msg">Versi baru ${escapeHtml(u.tag)} tersedia<small id="updateSub">Unduh dan pasang otomatis${mb}. Pengaturan dan pairing tetap.</small></span><span class="acts">${notes}<button type="button" id="doUpdate" data-tag="${escapeHtml(u.tag)}">Perbarui sekarang</button></span></div>`;
+  return `<div class="update"><span class="msg">Versi baru ${escapeHtml(u.tag)} tersedia<small id="updateSub">Unduh dan pasang otomatis${mb}. Pengaturan dan pairing tetap.</small></span><span class="acts">${notes}<button type="button" class="pri" id="doUpdate" data-tag="${escapeHtml(u.tag)}">Perbarui sekarang</button></span></div>`;
 }
 
 function readJson(req, max = 4096) {
@@ -693,7 +693,8 @@ function dashboard(qrSvg = "") {
   return `<!doctype html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PC Remote</title><link rel="icon" href="/favicon.ico">
 <style>
-  :root { --bg:#0e0e10; --card:#1c1c1e; --row:#262629; --line:#36363a; --txt:#f2f2f5; --mut:#8e8e93; --acc:#6e68f5; --accbg:#242246; --acctx:#c4c0ff; --grn:#34c759; --red:#ff453a; --redbg:#3a1e1e; }
+  /* shadcn zinc dark, 2026-12-06 (same tokens as mobile/src/components.js) */
+  :root { --bg:#09090b; --card:#09090b; --row:#27272a; --line:#27272a; --txt:#fafafa; --mut:#a1a1aa; --dim:#71717a; --pri:#fafafa; --onpri:#18181b; --grn:#22c55e; --warn:#facc15; --red:#ef4444; --redbg:#7f1d1d; }
   * { box-sizing: border-box; }
   html { color-scheme: dark; }
   html, body { margin:0; min-height:100%; background:var(--bg); overflow-x:hidden; }
@@ -702,18 +703,18 @@ function dashboard(qrSvg = "") {
   .head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:24px; }
   h1 { margin:0; font-size:34px; font-weight:700; letter-spacing:-.5px; }
   h1 small { color:var(--mut); font-size:17px; font-weight:500; margin-left:10px; letter-spacing:0; }
-  .phones { display:inline-flex; align-items:center; gap:8px; background:var(--accbg); color:var(--acctx); border-radius:999px; padding:8px 16px; font-size:15px; font-weight:500; }
-  .update { display:flex; align-items:center; justify-content:space-between; gap:12px; background:var(--accbg); border-radius:12px; padding:13px 18px; font-size:16px; font-weight:500; margin:0 0 24px; }
-  .update a { color:#aaa5ff; text-decoration:none; white-space:nowrap; }
+  .phones { display:inline-flex; align-items:center; gap:8px; background:transparent; border:1px solid var(--line); color:var(--txt); border-radius:999px; padding:7px 15px; font-size:15px; font-weight:500; }
+  .update { display:flex; align-items:center; justify-content:space-between; gap:12px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 17px; font-size:16px; font-weight:500; margin:0 0 24px; }
+  .update a { color:var(--txt); text-decoration:none; white-space:nowrap; }
   .update a:hover { text-decoration:underline; }
   .update .acts { display:flex; align-items:center; gap:14px; }
   .update .msg { display:flex; flex-direction:column; gap:3px; }
-  .update .msg small { font-size:13px; font-weight:400; color:#c9c7ff; }
-  .update.ok { background:rgba(52,199,89,.14); }
-  .update.bad { background:rgba(248,113,113,.14); }
+  .update .msg small { font-size:13px; font-weight:400; color:var(--mut); }
+  .update.ok { background:rgba(34,197,94,.1); border-color:rgba(34,197,94,.4); }
+  .update.bad { background:rgba(239,68,68,.1); border-color:rgba(239,68,68,.4); }
   .sec { display:flex; justify-content:space-between; align-items:baseline; margin:0 16px 8px; color:var(--mut); font-size:13px; font-weight:500; text-transform:uppercase; letter-spacing:.3px; }
-  .sec .new { color:var(--acc); font-size:12px; font-weight:700; }
-  .group { background:var(--card); border-radius:14px; margin-bottom:30px; overflow:hidden; }
+  .sec .new { color:var(--txt); font-size:12px; font-weight:700; }
+  .group { background:var(--card); border:1px solid var(--line); border-radius:12px; margin-bottom:30px; overflow:hidden; }
   .row { display:flex; align-items:center; gap:14px; padding:12px 20px; min-height:56px; position:relative; }
   .group > .row + .row, .group > .row + details, .group > details + details, .group > details + .row { border-top:1px solid var(--line); margin-left:18px; }
   .group > .row + .row, .group > details + .row { padding-left:2px; }
@@ -726,30 +727,34 @@ function dashboard(qrSvg = "") {
   .pair .left { flex:1 1 auto; min-width:0; }
   .label { color:var(--mut); font-size:15px; font-weight:500; margin:0 0 6px; }
   .coderow { display:flex; align-items:center; gap:20px; flex-wrap:wrap; margin:0 0 14px; }
-  .code { font-family: "SF Mono", ui-monospace, Consolas, "Cascadia Mono", monospace; font-size:46px; font-weight:700; letter-spacing:4px; margin:0; white-space:nowrap; }
+  .code { font-family: "Cascadia Mono", "SF Mono", ui-monospace, Consolas, monospace; font-size:46px; font-weight:700; letter-spacing:4px; margin:0; white-space:nowrap; }
   .cap { color:var(--mut); font-size:16px; line-height:1.5; margin:0 0 20px; }
   .chips { display:flex; gap:10px; flex-wrap:wrap; }
   .chip { display:inline-flex; align-items:center; gap:8px; background:var(--row); border-radius:999px; padding:8px 14px; font-size:15px; font-weight:500; }
   .chip .v { color:var(--mut); }
-  .dot { width:10px; height:10px; border-radius:50%; background:#ff9f0a; flex:0 0 auto; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--warn); flex:0 0 auto; }
   .dot.on { background:var(--grn); }
-  .dot.off { background:#48484c; }
-  .qr { width:200px; height:200px; flex:0 0 200px; background:#fff; border-radius:14px; padding:10px; }
+  .dot.off { background:var(--dim); }
+  .qr { width:200px; height:200px; flex:0 0 200px; background:#fafafa; border-radius:12px; padding:10px; }
   .qr svg { width:100%; height:100%; display:block; }
   .qr-off { display:flex; align-items:center; justify-content:center; background:var(--row); color:var(--mut); font-size:13px; text-align:center; }
-  button { background:var(--row); color:var(--txt); border:0; border-radius:9px; padding:7px 14px; font-weight:500; cursor:pointer; font-size:15px; font-family:inherit; white-space:nowrap; }
-  button:hover { background:#323236; }
-  button.red { background:var(--redbg); color:var(--red); }
-  button.red:hover { background:#4a2424; }
-  button.done { background:#1f3a26; color:var(--grn); }
+  /* outline = default; .pri = the one white action; .red = destructive */
+  button { background:transparent; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:6px 13px; font-weight:500; cursor:pointer; font-size:15px; font-family:inherit; white-space:nowrap; }
+  button:hover { background:var(--row); }
+  button:disabled { opacity:.5; cursor:default; background:transparent; }
+  button.pri { background:var(--pri); color:var(--onpri); border-color:var(--pri); }
+  button.pri:hover { background:#e4e4e7; border-color:#e4e4e7; }
+  button.red { background:var(--redbg); color:#fafafa; border-color:var(--redbg); }
+  button.red:hover { background:#991b1b; border-color:#991b1b; }
+  button.done { background:rgba(34,197,94,.14); color:var(--grn); border-color:transparent; }
   .acts { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
-  .ico { width:40px; height:40px; flex:0 0 40px; border-radius:10px; background:var(--accbg); color:var(--acctx); display:flex; align-items:center; justify-content:center; }
-  .ico.off { background:var(--row); color:var(--mut); }
+  .ico { width:40px; height:40px; flex:0 0 40px; border-radius:8px; background:transparent; border:1px solid var(--line); color:var(--txt); display:flex; align-items:center; justify-content:center; }
+  .ico.off { color:var(--mut); }
   .ico svg { width:16px; height:22px; }
   .meta { color:var(--mut); font-size:14px; margin-top:4px; overflow:hidden; text-overflow:ellipsis; }
   .name { font-size:17px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tag { display:inline-block; background:var(--row); color:var(--txt); border-radius:6px; padding:1px 8px; font-size:13px; font-weight:500; margin-right:8px; }
-  .tag.bad { background:var(--redbg); color:var(--red); }
+  .tag.bad { background:rgba(239,68,68,.14); color:var(--red); }
   .empty { color:var(--mut); font-size:15px; padding:18px 20px; }
   details > summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:12px; padding:16px 20px; font-size:17px; }
   details > summary::-webkit-details-marker { display:none; }
@@ -757,29 +762,31 @@ function dashboard(qrSvg = "") {
   details > summary .cnt { color:var(--mut); }
   details > summary .chev { color:var(--mut); transition:transform .15s; }
   details[open] > summary .chev { transform:rotate(90deg); }
-  details > summary:hover { background:#202022; }
+  details > summary:hover { background:rgba(39,39,42,.5); }
   .sub { border-top:1px solid var(--line); }
   .sub .row + .row { border-top:1px solid var(--line); }
-  .log { padding:10px 20px 14px; max-height:240px; overflow:auto; font-family: "SF Mono", ui-monospace, Consolas, monospace; font-size:12px; border-top:1px solid var(--line); }
-  .log div { padding:3px 0; color:#d1d1d6; }
-  .log .warn { color:#ff9f0a; }
+  .log { padding:10px 20px 14px; max-height:240px; overflow:auto; font-family: "Cascadia Mono", "SF Mono", ui-monospace, Consolas, monospace; font-size:12px; border-top:1px solid var(--line); }
+  .log div { padding:3px 0; color:var(--txt); }
+  .log .warn { color:var(--warn); }
   .log .ok { color:var(--grn); }
   .log time { color:var(--mut); margin-right:10px; }
   .muted { color:var(--mut); }
   .switch { position:relative; width:52px; height:30px; flex:0 0 52px; }
   .switch input { position:absolute; opacity:0; width:100%; height:100%; margin:0; cursor:pointer; z-index:1; }
-  .switch .tr { position:absolute; inset:0; border-radius:15px; background:#48484c; transition:background .15s; }
-  .switch .tr::after { content:""; position:absolute; top:2px; left:2px; width:26px; height:26px; border-radius:50%; background:#fff; transition:transform .15s; }
-  .switch input:checked + .tr { background:var(--acc); }
+  .switch .tr { position:absolute; inset:0; border-radius:15px; background:var(--row); transition:background .15s; }
+  .switch .tr::after { content:""; position:absolute; top:2px; left:2px; width:26px; height:26px; border-radius:50%; background:var(--txt); transition:transform .15s, background .15s; }
+  .switch input:checked + .tr { background:var(--pri); }
+  .switch input:checked + .tr::after { background:var(--onpri); }
   .switch input:checked + .tr::after { transform:translateX(22px); }
   .switch input:disabled { cursor:default; }
   .switch input:disabled + .tr { opacity:.45; }
-  .switch input:focus-visible + .tr { outline:2px solid var(--acctx); outline-offset:2px; }
+  .switch input:focus-visible + .tr { outline:2px solid var(--mut); outline-offset:2px; }
+  .group.danger { border-color:var(--redbg); }
   .danger .t { color:var(--red); }
   .credit { text-align:center; margin:4px 0 0; color:var(--mut); font-size:13px; }
   .credit a { color:var(--mut); text-decoration:none; }
   .credit a:hover { color:var(--txt); }
-  code { color:#d1d1d6; }
+  code { color:var(--txt); }
   @media (max-width: 680px) {
     body { padding:24px 12px; }
     h1 { font-size:28px; }

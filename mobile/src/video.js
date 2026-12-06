@@ -251,10 +251,10 @@ const styles = StyleSheet.create({
   label: { color: COLORS.text, fontSize: 12, fontWeight: "800", flex: 1 },
   seg: { width: 140, flexDirection: "row", backgroundColor: COLORS.chip, borderRadius: 10, padding: 2 },
   segBtn: { flex: 1, paddingVertical: 7, borderRadius: 8, alignItems: "center" },
-  segOn: { backgroundColor: COLORS.fill },
+  segOn: { backgroundColor: COLORS.bg },
   segDisabled: { opacity: 0.4 },
   segText: { color: COLORS.muted, fontSize: 12, fontWeight: "800" },
   segTextOn: { color: COLORS.text },
   note: { color: COLORS.muted, fontSize: 10 },
-  noteWarn: { color: "#fbbf24" },
+  noteWarn: { color: COLORS.warn },
 });

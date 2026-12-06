@@ -83,7 +83,7 @@ function ScanBody({ onResult }) {
           <View style={[styles.frame, ok && styles.frameOk]}>
             {ok && (
               <Animated.View entering={popIn} style={styles.tick}>
-                <MaterialCommunityIcons name="check-bold" size={44} color="#fff" />
+                <MaterialCommunityIcons name="check-bold" size={44} color={COLORS.onFill} />
               </Animated.View>
             )}
           </View>
@@ -101,13 +101,13 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 28, gap: 12, backgroundColor: COLORS.bg },
   title: { color: COLORS.text, fontSize: 20, fontWeight: "800" },
   hint: { color: COLORS.muted, textAlign: "center" },
-  btn: { backgroundColor: "#5e5ce6", borderRadius: 12, paddingVertical: 12, paddingHorizontal: 18 },
-  btnText: { color: "#f2f2f5", fontWeight: "800" },
+  btn: { backgroundColor: COLORS.fill, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 18 },
+  btnText: { color: COLORS.onFill, fontWeight: "800" },
   frameWrap: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", gap: 16 },
-  frame: { width: 240, height: 240, borderRadius: 18, borderWidth: 3, borderColor: "#7c7aff", alignItems: "center", justifyContent: "center" },
-  frameOk: { borderColor: "#34c759" },
-  tick: { width: 84, height: 84, borderRadius: 42, backgroundColor: "#34c759", alignItems: "center", justifyContent: "center" },
-  frameText: { color: "#fff", fontWeight: "800", backgroundColor: "rgba(0,0,0,0.55)", paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999 },
-  close: { position: "absolute", top: 44, right: 18, backgroundColor: "rgba(22,22,24,0.85)", borderRadius: 999, paddingVertical: 8, paddingHorizontal: 14 },
-  closeText: { color: "#f2f2f5", fontWeight: "800" },
+  frame: { width: 240, height: 240, borderRadius: 18, borderWidth: 3, borderColor: COLORS.text, alignItems: "center", justifyContent: "center" },
+  frameOk: { borderColor: COLORS.ok },
+  tick: { width: 84, height: 84, borderRadius: 42, backgroundColor: COLORS.ok, alignItems: "center", justifyContent: "center" },
+  frameText: { color: COLORS.text, fontWeight: "800", backgroundColor: "rgba(0,0,0,0.55)", paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999 },
+  close: { position: "absolute", top: 44, right: 18, backgroundColor: "rgba(9,9,11,0.85)", borderRadius: 999, paddingVertical: 8, paddingHorizontal: 14 },
+  closeText: { color: COLORS.text, fontWeight: "800" },
 });

@@ -189,7 +189,7 @@ export default function WinScreen() {
         accessibilityLabel={a11y || label}
         style={({ pressed }) => [styles.cell, fn && styles.cellFn, small && styles.cellSmall, four && styles.cellFour, wide && styles.cellWide, active && styles.cellActive, danger && styles.dangerCell, pressed && styles.cellPressed]}
       >
-        {icon ? <MaterialIcons name={icon} size={small ? 18 : 20} color={danger ? "#ff6b6b" : active ? "#ffffff" : COLORS.text} /> : null}
+        {icon ? <MaterialIcons name={icon} size={small ? 18 : 20} color={danger ? COLORS.danger : COLORS.text} /> : null}
         {label ? <Text style={[styles.cellText, active && styles.cellTextActive, danger && styles.dangerText]} numberOfLines={1}>{label}</Text> : null}
         {sub ? <Text style={styles.cellSub} numberOfLines={1}>{sub}</Text> : null}
       </PressScale>
@@ -298,7 +298,7 @@ export default function WinScreen() {
             {shortcuts.length < MAX_SHORTCUTS ? (
               <Animated.View key="__add" layout={SC_LAYOUT} style={styles.scWrap}>
               <PressScale onPress={() => setEditing({})} hitSlop={HIT} style={({ pressed }) => [styles.cell, styles.scCell, styles.scAdd, styles.scFill, pressed && styles.cellPressed]}>
-                <MaterialIcons name="add" size={16} color={COLORS.accent} />
+                <MaterialIcons name="add" size={16} color={COLORS.muted} />
                 <Text style={styles.scAddText}>{shortcuts.length ? "Tambah" : "Tambah pintasan"}</Text>
               </PressScale>
               </Animated.View>
@@ -318,13 +318,13 @@ export default function WinScreen() {
                 <Text style={styles.goText}>{field === "url" ? "URL" : "Clip"} ⇄</Text>
               </Pressable>
               {field === "url" ? (
-                <TextInput style={styles.input} value={url} onChangeText={setUrl} placeholder="https://…" placeholderTextColor={COLORS.muted} autoCapitalize="none" />
+                <TextInput style={styles.input} value={url} onChangeText={setUrl} placeholder="https://…" placeholderTextColor={COLORS.dim} autoCapitalize="none" />
               ) : (
-                <TextInput style={styles.input} value={clip} onChangeText={setClip} placeholder="Clipboard PC (kosong)" placeholderTextColor={COLORS.muted} />
+                <TextInput style={styles.input} value={clip} onChangeText={setClip} placeholder="Clipboard PC (kosong)" placeholderTextColor={COLORS.dim} />
               )}
               {field === "url" ? (
-                <Pressable onPress={() => url.trim() && send(msg.open(url.trim()))} hitSlop={HIT} style={styles.go}>
-                  <Text style={styles.goText}>Go</Text>
+                <Pressable onPress={() => url.trim() && send(msg.open(url.trim()))} hitSlop={HIT} style={[styles.go, styles.goPrimary]}>
+                  <Text style={styles.goPrimaryText}>Go</Text>
                 </Pressable>
               ) : (
                 <>
@@ -335,11 +335,11 @@ export default function WinScreen() {
                     style={[styles.go, clipAuto ? styles.goOn : styles.goAlt]}
                     accessibilityLabel={clipAuto ? "Matikan sinkron clipboard otomatis" : "Nyalakan sinkron clipboard otomatis"}
                   >
-                    <MaterialIcons name={clipAuto ? "sync" : "sync-disabled"} size={16} color={COLORS.text} />
-                    <Text style={styles.goSmall}>Auto</Text>
+                    <MaterialIcons name={clipAuto ? "sync" : "sync-disabled"} size={16} color={clipAuto ? COLORS.text : COLORS.muted} />
+                    <Text style={[styles.goSmall, !clipAuto && styles.goSmallOff]}>Auto</Text>
                   </Pressable>
-                  <Pressable onPress={() => send(msg.clipboard(clip))} hitSlop={HIT} style={styles.go}>
-                    <Text style={styles.goText}>Set</Text>
+                  <Pressable onPress={() => send(msg.clipboard(clip))} hitSlop={HIT} style={[styles.go, styles.goPrimary]}>
+                    <Text style={styles.goPrimaryText}>Set</Text>
                   </Pressable>
                   {!clipAuto && (
                     <Pressable onPress={() => send(msg.clipboard())} hitSlop={HIT} style={[styles.go, styles.goIcon]} accessibilityLabel="Ambil clipboard PC">
@@ -372,7 +372,7 @@ export default function WinScreen() {
               <Pressable style={styles.menuSheet} onPress={() => {}}>
                 <View style={styles.menuHead}>
                   <View style={styles.menuIcon}>
-                    <MaterialIcons name="keyboard" size={20} color={COLORS.accent} />
+                    <MaterialIcons name="keyboard" size={20} color={COLORS.text} />
                   </View>
                   <View style={styles.menuHeadText}>
                     <Text style={styles.menuTitle} numberOfLines={1}>{scShown.name}</Text>
@@ -393,7 +393,7 @@ export default function WinScreen() {
                       onPress={() => scAction(a)}
                       style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed, off && styles.menuItemOff]}
                     >
-                      <MaterialIcons name={icon} size={20} color={a === "delete" ? "#ff6b6b" : COLORS.text} />
+                      <MaterialIcons name={icon} size={20} color={a === "delete" ? COLORS.danger : COLORS.text} />
                       <Text style={[styles.menuText, a === "delete" && styles.menuDanger]}>{label}</Text>
                     </Pressable>
                   ));
@@ -414,56 +414,59 @@ export default function WinScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bg },
   ctl: { flex: 1, overflow: "hidden" },
-  tabs: { flexDirection: "row", gap: 2, height: TABS_H, backgroundColor: COLORS.card, borderRadius: 10, padding: 2 },
+  tabs: { flexDirection: "row", gap: 2, height: TABS_H, backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, padding: 1 },
   tab: { flex: 1, minWidth: 0, borderRadius: 8, alignItems: "center", justifyContent: "center" },
   tabWide: { flex: 1.45 },
-  tabActive: { backgroundColor: "#5e5ce6" },
+  tabActive: { backgroundColor: COLORS.chip },
   tabText: { color: COLORS.muted, fontWeight: "700", fontSize: 11 },
   tabTextActive: { color: COLORS.text },
   more: { gap: 6 },
   // 5 per row -> every section (max 9-10 buttons) fits in two rows.
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  cell: { width: "18.4%", flexGrow: 1, height: CELL_H, backgroundColor: COLORS.card, borderWidth: StyleSheet.hairlineWidth, borderColor: "#3a3a3e", borderRadius: 12, alignItems: "center", justifyContent: "center", gap: 3, paddingHorizontal: 2 },
+  cell: { width: "18.4%", flexGrow: 1, height: CELL_H, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, alignItems: "center", justifyContent: "center", gap: 3, paddingHorizontal: 2 },
   cellFn: { width: "15%" },
   cellFour: { width: "23%" },
   cellSmall: { width: "12.5%" },
   cellWide: { width: "48%" },
-  cellActive: { backgroundColor: "#5e5ce6", borderWidth: 1, borderColor: COLORS.accent },
+  cellActive: { backgroundColor: COLORS.chip },
   cellPressed: { opacity: 0.6 },
-  dangerCell: { backgroundColor: "#3a1517", borderColor: "#7f1d1d" },
-  dangerText: { color: "#ff9b9b" },
+  dangerCell: { backgroundColor: COLORS.bg, borderColor: COLORS.line },
+  dangerText: { color: COLORS.danger },
   cellText: { color: COLORS.text, fontWeight: "600", fontSize: 11 },
-  cellSub: { color: "rgba(255,155,155,0.6)", fontSize: 9, fontWeight: "500" },
-  cellTextActive: { color: COLORS.accent },
+  cellSub: { color: "rgba(239,68,68,0.6)", fontSize: 9, fontWeight: "500" },
+  cellTextActive: { color: COLORS.text },
   scCell: { width: "31.5%", alignItems: "flex-start", paddingHorizontal: 8 },
   scWrap: { width: "31.5%", flexGrow: 1 },
   scFill: { width: "100%" },
   scName: { color: COLORS.text, fontWeight: "800", fontSize: 11 },
   scCombo: { color: COLORS.muted, fontSize: 9 },
-  scAdd: { backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.accent, borderStyle: "dashed", alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 4 },
-  scAddText: { color: COLORS.accent, fontWeight: "800", fontSize: 11 },
+  scAdd: { backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, borderStyle: "dashed", alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 4 },
+  scAddText: { color: COLORS.muted, fontWeight: "800", fontSize: 11 },
   row: { flexDirection: "row", gap: 6 },
-  input: { flex: 1, height: INPUT_H, backgroundColor: COLORS.card, color: COLORS.text, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 0 },
+  input: { flex: 1, height: INPUT_H, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, color: COLORS.text, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 0 },
   goIcon: { minWidth: 40 },
-  go: { backgroundColor: "#5e5ce6", borderRadius: 10, minWidth: 48, paddingHorizontal: 8, height: INPUT_H, alignItems: "center", justifyContent: "center" },
-  goAlt: { backgroundColor: COLORS.chip },
+  go: { backgroundColor: COLORS.chip, borderRadius: 10, minWidth: 48, paddingHorizontal: 8, height: INPUT_H, alignItems: "center", justifyContent: "center" },
+  goAlt: { paddingHorizontal: 7, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line },
+  goPrimary: { backgroundColor: COLORS.fill },
+  goPrimaryText: { color: COLORS.onFill, fontWeight: "800", fontSize: 12 },
+  goSmallOff: { color: COLORS.muted },
   // Shortcut long-press menu (same look as the Jendela menu in winbar.js).
   menuShade: { flex: 1, justifyContent: "center", padding: 28 },
-  menuSheet: { backgroundColor: "#1c1c1f", borderRadius: 16, borderWidth: 1, borderColor: COLORS.line, overflow: "hidden", paddingBottom: 4 },
+  menuSheet: { backgroundColor: COLORS.card, borderRadius: 12, borderWidth: 1, borderColor: COLORS.line, overflow: "hidden", paddingBottom: 4 },
   menuHead: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderBottomWidth: 1, borderBottomColor: COLORS.line },
-  menuIcon: { width: 40, height: 40, borderRadius: 10, backgroundColor: "rgba(94,92,230,0.18)", alignItems: "center", justifyContent: "center" },
+  menuIcon: { width: 40, height: 40, borderRadius: 10, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
   menuHeadText: { flex: 1, minWidth: 0 },
   menuTitle: { color: COLORS.text, fontSize: 16, fontWeight: "700" },
-  menuSub: { color: COLORS.accent, fontSize: 12, fontWeight: "600", marginTop: 2 },
+  menuSub: { color: COLORS.muted, fontSize: 12, fontWeight: "600", marginTop: 2 },
   menuItem: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 18, height: 48 },
   menuItemPressed: { backgroundColor: "rgba(255,255,255,0.06)" },
   menuItemOff: { opacity: 0.35 },
   menuText: { color: COLORS.text, fontSize: 14, fontWeight: "500" },
-  menuDanger: { color: "#ff6b6b" },
+  menuDanger: { color: COLORS.danger },
   menuSep: { height: StyleSheet.hairlineWidth, backgroundColor: COLORS.line, marginTop: 4 },
   menuCancel: { justifyContent: "center" },
   menuCancelText: { color: COLORS.muted, fontSize: 14, fontWeight: "600" },
-  goOn: { backgroundColor: "rgba(94,92,230,0.35)", borderWidth: 1, borderColor: COLORS.accent },
+  goOn: { backgroundColor: COLORS.chip },
   goSmall: { color: COLORS.text, fontWeight: "700", fontSize: 9 },
   goText: { color: COLORS.text, fontWeight: "800", fontSize: 12 },
 });

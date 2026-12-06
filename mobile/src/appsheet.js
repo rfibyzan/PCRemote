@@ -256,7 +256,7 @@ export default function AppSheet({ visible, onClose, onOpened }) {
             <Text style={styles.rowName} numberOfLines={1}>
               {item.name}
             </Text>
-            {state.pinned.includes(item.id) && <MaterialCommunityIcons name="pin" size={15} color={COLORS.accent} />}
+            {state.pinned.includes(item.id) && <MaterialCommunityIcons name="pin" size={15} color={COLORS.text} />}
           </Pressable>
         )}
       />
@@ -285,7 +285,7 @@ export default function AppSheet({ visible, onClose, onOpened }) {
           <View style={styles.titleRow}>
             <Text style={styles.title}>Aplikasi PC</Text>
             <Pressable onPress={() => load(true)} hitSlop={10} disabled={loading} accessibilityLabel="Muat ulang daftar aplikasi">
-              <MaterialCommunityIcons name="refresh" size={21} color={loading ? COLORS.line : COLORS.muted} />
+              <MaterialCommunityIcons name="refresh" size={21} color={loading ? COLORS.dim : COLORS.muted} />
             </Pressable>
             <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Tutup">
               <MaterialCommunityIcons name="close" size={21} color={COLORS.muted} />
@@ -373,7 +373,13 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.card,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
-    paddingHorizontal: 12,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.line,
+    borderLeftWidth: 1,
+    borderLeftColor: COLORS.line,
+    borderRightWidth: 1,
+    borderRightColor: COLORS.line,
+    paddingHorizontal: 11,
     overflow: "hidden",
   },
   grip: {
@@ -382,7 +388,7 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     backgroundColor: COLORS.line,
-    marginTop: 8,
+    marginTop: 7,
   },
   titleRow: {
     flexDirection: "row",
@@ -428,15 +434,15 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: COLORS.accent,
+    backgroundColor: COLORS.text,
   },
   pressed: { opacity: 0.55 },
   letter: {
-    backgroundColor: COLORS.fill,
+    backgroundColor: COLORS.chip,
     alignItems: "center",
     justifyContent: "center",
   },
-  letterText: { color: "#fff", fontSize: 18, fontWeight: "700" },
+  letterText: { color: COLORS.text, fontSize: 18, fontWeight: "700" },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -459,7 +465,7 @@ const styles = StyleSheet.create({
     padding: 30,
   },
   menu: {
-    backgroundColor: "#242428",
+    backgroundColor: COLORS.card,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: COLORS.line,

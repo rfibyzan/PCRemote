@@ -143,22 +143,28 @@ namespace PCRemote
 
         private static int RunTray()
         {
-            Icon icon = SystemIcons.Application;
             try
             {
                 string ico = Path.Combine(agentDir, "icon.ico");
                 if (File.Exists(ico))
                 {
-                    icon = new Icon(ico);
+                    appIcon = new Icon(ico);
                     // Big logo for notifications (the .ico carries 16..256 px).
                     balloonIcon = new Icon(ico, 64, 64);
                 }
+                trayWhite = LoadIcon("tray-white.ico");
+                trayBlack = LoadIcon("tray-black.ico");
             }
             catch { }
 
             NotifyIcon tray = new NotifyIcon();
             tray.Text = Title;
-            tray.Icon = icon;
+            tray.Icon = TrayGlyph();
+            // Taskbar switched between light and dark: swap the cursor colour.
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged += delegate(object s, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+            {
+                if (e.Category == Microsoft.Win32.UserPreferenceCategory.General) tray.Icon = TrayGlyph();
+            };
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Open dashboard", null, delegate { OpenDashboard(); });
             menu.Items.Add("Restart agent", null, delegate { RequestRestart(); });
@@ -276,6 +282,33 @@ namespace PCRemote
         private const int NIIF_USER = 0x4;
         private const int NIIF_LARGE_ICON = 0x20;
         private static Icon balloonIcon;
+        private static Icon appIcon;
+        private static Icon trayWhite;
+        private static Icon trayBlack;
+
+        private static Icon LoadIcon(string name)
+        {
+            string p = Path.Combine(agentDir, name);
+            return File.Exists(p) ? new Icon(p, SystemInformation.SmallIconSize) : null;
+        }
+
+        /// Tray icon = the cursor alone: white on a dark taskbar, black on a
+        /// light one (SystemUsesLightTheme), the app tile if the glyphs are missing.
+        private static Icon TrayGlyph()
+        {
+            bool light = false;
+            try
+            {
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    object v = k != null ? k.GetValue("SystemUsesLightTheme") : null;
+                    light = v is int && (int)v == 1;
+                }
+            }
+            catch { }
+            Icon glyph = light ? trayBlack : trayWhite;
+            return glyph ?? appIcon ?? SystemIcons.Application;
+        }
 
         private static void Notify(NotifyIcon tray, int ms, string text)
         {
@@ -398,8 +431,7 @@ namespace PCRemote
             bool shown = false;
             try
             {
-                NotifyIcon tray = trayIcon;
-                shown = DashboardWindow.Show(url, tray != null ? tray.Icon : null, delegate { OpenInBrowser(url); });
+                shown = DashboardWindow.Show(url, appIcon, trayWhite, delegate { OpenInBrowser(url); });
             }
             catch { }
             if (!shown) OpenInBrowser(url);

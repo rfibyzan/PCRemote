@@ -73,7 +73,7 @@ namespace PCRemote
         }
 
         /// <summary>Open (or focus) the window on url. False = use a browser instead.</summary>
-        public static bool Show(string url, Icon icon, Action fallback)
+        public static bool Show(string url, Icon icon, Icon logo, Action fallback)
         {
             try
             {
@@ -87,7 +87,7 @@ namespace PCRemote
                     return true;
                 }
                 if (!Available()) return false;
-                Create(url, icon, fallback);
+                Create(url, icon, logo, fallback);
                 return true;
             }
             catch
@@ -96,9 +96,9 @@ namespace PCRemote
             }
         }
 
-        private static void Create(string url, Icon icon, Action fallback)
+        private static void Create(string url, Icon icon, Icon logo, Action fallback)
         {
-            DashForm f = new DashForm(icon);
+            DashForm f = new DashForm(icon, logo);
             form = f;
             form.StartPosition = FormStartPosition.CenterScreen;
             form.ClientSize = ScaledSize(1100, 820);

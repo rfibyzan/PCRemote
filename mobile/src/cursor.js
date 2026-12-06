@@ -187,7 +187,8 @@ const styles = StyleSheet.create({
     height: RING,
     borderRadius: RING / 2,
     borderWidth: 2,
-    borderColor: "#7c7aff",
+    // Sama dengan COLORS.text; literal karena components.js mengimpor ./cursor (impor COLORS di sini = siklus).
+    borderColor: "#fafafa",
     backgroundColor: "transparent",
   },
   ringOrigin: { left: 0, top: 0 },

@@ -103,7 +103,7 @@ export default function WindowThumbBar({ activeId = null, onFocus, onStream, pan
           accessibilityLabel="Buka aplikasi di PC"
         >
           <View style={[styles.thumb, panel && styles.thumbGrid]}>
-            <MaterialCommunityIcons name="plus" size={28} color={COLORS.accent} />
+            <MaterialCommunityIcons name="plus" size={28} color={COLORS.muted} />
           </View>
           <Text style={styles.name} numberOfLines={1}>
             Aplikasi
@@ -191,7 +191,7 @@ export default function WindowThumbBar({ activeId = null, onFocus, onStream, pan
                 ["close", "Tutup", "window-close"],
               ].map(([a, label, icon]) => (
                 <Pressable key={a} onPress={() => act(shown, a)} style={({ pressed }) => [styles.item, pressed && styles.itemPressed]}>
-                  <MaterialCommunityIcons name={icon} size={19} color={a === "close" ? "#ff6b6b" : COLORS.text} />
+                  <MaterialCommunityIcons name={icon} size={19} color={a === "close" ? COLORS.danger : COLORS.text} />
                   <Text style={[styles.itemText, a === "close" && styles.itemDanger]}>{label}</Text>
                 </Pressable>
               ))}
@@ -206,7 +206,7 @@ export default function WindowThumbBar({ activeId = null, onFocus, onStream, pan
 
 const styles = StyleSheet.create({
   strip: {
-    backgroundColor: "rgba(18,18,20,0.92)",
+    backgroundColor: "rgba(9,9,11,0.92)",
     borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.line,
@@ -230,22 +230,22 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     paddingHorizontal: 8,
   },
-  notice: { color: "#ffb86b", fontSize: 11, paddingHorizontal: 10, paddingTop: 4 },
-  addTile: { borderColor: COLORS.accent, width: 76 },
+  notice: { color: COLORS.warn, fontSize: 11, paddingHorizontal: 10, paddingTop: 4 },
+  addTile: { borderColor: COLORS.line, borderStyle: "dashed", width: 76 },
   tile: {
     width: TW,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: COLORS.line,
-    backgroundColor: "#242428",
+    backgroundColor: COLORS.bg,
     padding: 3,
   },
-  tileOn: { borderColor: COLORS.accent, borderWidth: 2 },
+  tileOn: { borderColor: COLORS.text, borderWidth: 2 },
   pressed: { opacity: 0.6 },
   thumb: {
     height: TH,
     borderRadius: 5,
-    backgroundColor: "#1a1a1d",
+    backgroundColor: COLORS.chip,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
@@ -264,7 +264,7 @@ const styles = StyleSheet.create({
     padding: 28,
   },
   sheet: {
-    backgroundColor: "#1c1c1f",
+    backgroundColor: COLORS.card,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: COLORS.line,
@@ -292,5 +292,5 @@ const styles = StyleSheet.create({
   },
   itemPressed: { backgroundColor: "rgba(255,255,255,0.06)" },
   itemText: { color: COLORS.text, fontSize: 14, fontWeight: "500" },
-  itemDanger: { color: "#ff6b6b" },
+  itemDanger: { color: COLORS.danger },
 });

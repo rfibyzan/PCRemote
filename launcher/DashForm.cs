@@ -8,7 +8,8 @@
 // native caption is removed (WM_NCCALCSIZE returns the whole window as
 // client area) and drawn by us instead:
 //   [logo] PC Remote ................................ [ - ] [ □ ] [ × ]
-// in the dashboard's own colours (index.js: --bg #0e0e10, --line #36363a).
+// in the dashboard's own colours (index.js: --bg #09090b, --line #27272a);
+// the logo is the white cursor glyph (tray-white.ico), the app tile otherwise.
 // Dragging the bar = dragging the caption (snap works), double click =
 // maximize / restore. A thin margin around the content (hidden while
 // maximized) is where the edges can be grabbed: the WebView2 child window
@@ -22,12 +23,13 @@ namespace PCRemote
 {
     internal sealed class DashForm : Form
     {
-        public static readonly Color Bg = Color.FromArgb(14, 14, 16);
-        private static readonly Color Line = Color.FromArgb(54, 54, 58);
-        private static readonly Color Fg = Color.FromArgb(242, 242, 245);
-        private static readonly Color Muted = Color.FromArgb(142, 142, 147);
-        private static readonly Color Hover = Color.FromArgb(44, 44, 48);
-        private static readonly Color Press = Color.FromArgb(58, 58, 62);
+        // shadcn zinc dark (2026-12-06).
+        public static readonly Color Bg = Color.FromArgb(9, 9, 11);
+        private static readonly Color Line = Color.FromArgb(39, 39, 42);
+        private static readonly Color Fg = Color.FromArgb(250, 250, 250);
+        private static readonly Color Muted = Color.FromArgb(161, 161, 170);
+        private static readonly Color Hover = Color.FromArgb(39, 39, 42);
+        private static readonly Color Press = Color.FromArgb(63, 63, 70);
         private static readonly Color CloseHover = Color.FromArgb(232, 17, 35);
 
         public readonly Panel Content;
@@ -36,7 +38,7 @@ namespace PCRemote
         private readonly Button btnMax;
         private readonly float scale;
 
-        public DashForm(Icon icon)
+        public DashForm(Icon icon, Icon logoIcon)
         {
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96f;
             Text = "PC Remote";
@@ -75,9 +77,10 @@ namespace PCRemote
             logo.Dock = DockStyle.Left;
             logo.Width = Px(44);
             logo.SizeMode = PictureBoxSizeMode.CenterImage;
-            if (icon != null)
+            Icon mark = logoIcon ?? icon;
+            if (mark != null)
             {
-                using (Icon small = new Icon(icon, Px(18), Px(18)))
+                using (Icon small = new Icon(mark, Px(18), Px(18)))
                     logo.Image = new Bitmap(small.ToBitmap(), new Size(Px(18), Px(18)));
             }
 

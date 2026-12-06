@@ -101,7 +101,7 @@ export default function ConnectScreen({ onConnected, qrParams = null }) {
   }
 
   const working = busy || BUSY_STATES.has(st.status);
-  const statusColor = STOP_STATES.has(st.status) || st.status === "failed" || st.status === "unreachable" ? COLORS.danger : working ? "#facc15" : COLORS.muted;
+  const statusColor = STOP_STATES.has(st.status) || st.status === "failed" || st.status === "unreachable" ? COLORS.danger : working ? COLORS.warn : COLORS.muted;
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.root} keyboardShouldPersistTaps="handled">
@@ -126,7 +126,7 @@ export default function ConnectScreen({ onConnected, qrParams = null }) {
           value={code}
           onChangeText={(t) => setCode(formatCodeInput(t))}
           placeholder="atau ketik kode: ABCD 2345"
-          placeholderTextColor={COLORS.muted}
+          placeholderTextColor={COLORS.dim}
           autoCapitalize="none"
           autoCorrect={false}
           spellCheck={false}
@@ -139,7 +139,7 @@ export default function ConnectScreen({ onConnected, qrParams = null }) {
       <View style={styles.row}>
         <Pulse on={working} min={0.6} style={styles.flex}>
         <PressScale
-          style={[styles.primary, styles.noFlex, working && styles.primaryBusy, !paired && normalizeCode(code).length < 8 && styles.primaryOff]}
+          style={[styles.primary, styles.noFlex, !paired && normalizeCode(code).length < 8 && styles.primaryOff]}
           onPress={onConnectPress}
           disabled={working || (!paired && normalizeCode(code).length < 8)}
         >
@@ -217,24 +217,23 @@ const styles = StyleSheet.create({
   root: { flexGrow: 1, padding: 24, paddingTop: 56, justifyContent: "center", gap: 12 },
   title: { color: COLORS.text, fontSize: 28, fontWeight: "800" },
   hint: { color: COLORS.muted, fontSize: 13 },
-  input: { backgroundColor: COLORS.card, color: COLORS.text, borderRadius: 12, padding: 14, fontSize: 20, letterSpacing: 3, textAlign: "center" },
+  input: { backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, color: COLORS.text, borderRadius: 10, padding: 13, fontSize: 20, letterSpacing: 3, textAlign: "center" },
   row: { flexDirection: "row", gap: 8, alignItems: "center" },
   flex: { flex: 1 },
   noFlex: { flex: 0 }, // primary sits inside Pulse, which carries the flex
-  primary: { flex: 1, backgroundColor: "#5e5ce6", borderRadius: 12, paddingVertical: 14, alignItems: "center" },
-  primaryBusy: { backgroundColor: "#5e5ce6" },
-  primaryOff: { backgroundColor: "#2c2c30" },
-  primaryText: { color: "#fff", fontWeight: "800", fontSize: 15 },
-  cancel: { backgroundColor: "#7f1d1d", borderRadius: 12, paddingVertical: 14, paddingHorizontal: 16 },
-  cancelText: { color: "#f2f2f5", fontWeight: "800" },
+  primary: { flex: 1, backgroundColor: COLORS.chip, borderRadius: 10, paddingVertical: 14, alignItems: "center" },
+  primaryOff: { opacity: 0.5 },
+  primaryText: { color: COLORS.text, fontWeight: "800", fontSize: 15 },
+  cancel: { backgroundColor: COLORS.dangerBg, borderRadius: 10, paddingVertical: 14, paddingHorizontal: 16 },
+  cancelText: { color: COLORS.onDanger, fontWeight: "800" },
   status: { textAlign: "center", fontSize: 12, fontWeight: "700" },
-  message: { color: COLORS.accent, textAlign: "center" },
-  retry: { backgroundColor: "#5e5ce6", borderRadius: 10, padding: 12, alignItems: "center" },
-  retryText: { color: "#f2f2f5", fontWeight: "800" },
-  scanBig: { backgroundColor: "#5e5ce6", borderWidth: 1, borderColor: "#7c7aff", borderRadius: 14, paddingVertical: 18, alignItems: "center" },
-  scanBigText: { color: "#ffffff", fontWeight: "800", fontSize: 16 },
-  scan: { borderWidth: 1, borderColor: "#7c7aff", borderRadius: 12, padding: 12, alignItems: "center" },
-  scanText: { color: "#a5a1ff", fontWeight: "800" },
-  logout: { borderWidth: 1, borderColor: "#7f1d1d", borderRadius: 12, paddingVertical: 12, paddingHorizontal: 16 },
+  message: { color: COLORS.muted, textAlign: "center" },
+  retry: { backgroundColor: COLORS.chip, borderRadius: 10, padding: 12, alignItems: "center" },
+  retryText: { color: COLORS.text, fontWeight: "800" },
+  scanBig: { backgroundColor: COLORS.fill, borderWidth: 1, borderColor: COLORS.fill, borderRadius: 10, paddingVertical: 18, alignItems: "center" },
+  scanBigText: { color: COLORS.onFill, fontWeight: "800", fontSize: 16 },
+  scan: { borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, padding: 12, alignItems: "center" },
+  scanText: { color: COLORS.text, fontWeight: "800" },
+  logout: { borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 16 },
   logoutText: { color: COLORS.danger, fontWeight: "800" },
 });

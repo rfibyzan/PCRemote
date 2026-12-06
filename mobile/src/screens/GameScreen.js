@@ -20,7 +20,7 @@ import Text from "../AppText";
 import { useFocusEffect, useNavigation } from "expo-router";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { setStatusBarHidden } from "expo-status-bar";
-import { ScreenView } from "../components";
+import { COLORS, ScreenView } from "../components";
 import VideoLayer from "../videoview";
 import { VideoToggle, useVideo } from "../video";
 import { fitCanvas } from "../camera";
@@ -345,12 +345,12 @@ export default function GameScreen({ onExit }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#05070c" },
+  root: { flex: 1, backgroundColor: COLORS.bg },
   screenInner: { flex: 1 },
   // Keeps frames (and the stall watchdog) flowing when the PC screen is hidden.
   hiddenStream: { position: "absolute", width: 1, height: 1, opacity: 0 },
   banner: { position: "absolute", top: 70, alignSelf: "center", maxWidth: "50%", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
   bannerErr: { backgroundColor: "rgba(127,29,29,0.88)" },
   bannerWarn: { backgroundColor: "rgba(120,53,15,0.88)" },
-  bannerText: { color: "#f2f2f5", fontSize: 11, fontWeight: "700", textAlign: "center" },
+  bannerText: { color: COLORS.text, fontSize: 11, fontWeight: "700", textAlign: "center" },
 });

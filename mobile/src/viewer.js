@@ -191,10 +191,10 @@ function Toolbar({ items }) {
                 accessibilityHint={sg.hint}
                 style={({ pressed }) => [styles.tbSegBtn, sg.flex && { flex: sg.flex }, sg.on && styles.tbSegOn, pressed && styles.tbBtnPressed]}
               >
-                <MaterialCommunityIcons name={sg.icon} size={18} color={sg.on ? "#ffffff" : COLORS.muted} />
+                <MaterialCommunityIcons name={sg.icon} size={18} color={sg.on ? COLORS.text : COLORS.muted} />
                 <View style={styles.tbSegLine}>
                   <Text style={[styles.tbLabel, styles.tbSegText, sg.on && styles.tbSegLabelOn]} numberOfLines={1}>{sg.label}</Text>
-                  {sg.chevron && <MaterialCommunityIcons name="chevron-down" size={12} color="#ffffff" style={styles.tbSegChevron} />}
+                  {sg.chevron && <MaterialCommunityIcons name="chevron-down" size={12} color={sg.on ? COLORS.text : COLORS.muted} style={styles.tbSegChevron} />}
                 </View>
               </PressScale>
             ))}
@@ -206,7 +206,7 @@ function Toolbar({ items }) {
             accessibilityLabel={it.label}
             style={({ pressed }) => [styles.tbBtn, it.on && styles.tbBtnOn, pressed && styles.tbBtnPressed]}
           >
-            <MaterialCommunityIcons name={it.icon} size={18} color={it.on ? COLORS.accent : COLORS.text} />
+            <MaterialCommunityIcons name={it.icon} size={18} color={COLORS.text} />
             <Text style={[styles.tbLabel, it.on && styles.tbLabelOn]} numberOfLines={1}>{it.label}</Text>
           </PressScale>
         ),
@@ -229,7 +229,7 @@ function MoreMenu({ items, onClose }) {
           style={({ pressed }) => [styles.moreItem, it.on && styles.moreItemOn, pressed && styles.tbBtnPressed]}
           accessibilityLabel={it.label}
         >
-          <MaterialCommunityIcons name={it.icon} size={18} color={it.on ? COLORS.accent : COLORS.text} />
+          <MaterialCommunityIcons name={it.icon} size={18} color={COLORS.text} />
           <Text style={[styles.moreText, it.on && styles.tbLabelOn]}>{it.label}</Text>
           {!!it.note && <Text style={styles.moreNote}>{it.note}</Text>}
         </Pressable>
@@ -2036,7 +2036,7 @@ export default function ViewerPanel({ active = "" }) {
               style={[styles.ring, ptr?.local && styles.ringLocal, ptr?.shape === "none" && styles.ringHidden, ringStyle]}
             >
               {!!pointerIcon(ptr?.shape) && (
-                <MaterialCommunityIcons name={pointerIcon(ptr?.shape)} size={14} color="#ffffff" style={styles.ringIcon} />
+                <MaterialCommunityIcons name={pointerIcon(ptr?.shape)} size={14} color={COLORS.text} style={styles.ringIcon} />
               )}
             </Reanimated.View>
           )}
@@ -2138,7 +2138,7 @@ export default function ViewerPanel({ active = "" }) {
               )}
               {camTools && zoomed && (
                 <View style={styles.sharpPill} pointerEvents="none">
-                  <View style={[styles.sharpDot, { backgroundColor: sharp ? "#34c759" : "#ff9f0a" }]} />
+                  <View style={[styles.sharpDot, { backgroundColor: sharp ? COLORS.ok : COLORS.warn }]} />
                   <Text style={styles.sharpText}>{sharp ? "tajam" : "memuat"}</Text>
                 </View>
               )}
@@ -2152,7 +2152,7 @@ export default function ViewerPanel({ active = "" }) {
           )}
           {!!clipNotice && (
             <Reanimated.View entering={FadeInDown.duration(160)} exiting={FadeOut.duration(200)} style={styles.clipChip}>
-              <MaterialCommunityIcons name="clipboard-text-outline" size={13} color="#ffffff" />
+              <MaterialCommunityIcons name="clipboard-text-outline" size={13} color={COLORS.text} />
               <Text style={styles.clipChipText}>{clipNotice.dir === "in" ? "Clipboard PC → HP" : "Clipboard HP → PC"}</Text>
             </Reanimated.View>
           )}
@@ -2179,7 +2179,7 @@ export default function ViewerPanel({ active = "" }) {
         </View>
         {!!ptr?.local && current !== "cam" && (
           <View style={styles.localChip} pointerEvents="none">
-            <MaterialCommunityIcons name="mouse" size={13} color="#ff9f0a" />
+            <MaterialCommunityIcons name="mouse" size={13} color={COLORS.warn} />
             <Text style={styles.localChipText}>Mouse PC sedang dipakai</Text>
           </View>
         )}
@@ -2219,7 +2219,7 @@ export default function ViewerPanel({ active = "" }) {
                 <MaterialCommunityIcons
                   name={snd.error ? "volume-alert" : snd.on ? "volume-high" : "volume-off"}
                   size={14}
-                  color={snd.error ? "#ff9f0a" : snd.on ? "#ffffff" : "rgba(255,255,255,0.55)"}
+                  color={snd.error ? COLORS.warn : snd.on ? COLORS.text : COLORS.muted}
                 />
               </Pressable>
             )}
@@ -2301,9 +2301,9 @@ export default function ViewerPanel({ active = "" }) {
                   accessibilityLabel={`Tombol mouse ${b.label}`}
                   accessibilityState={{ selected: on }}
                 >
-                  <MaterialCommunityIcons name="mouse" size={18} color={on ? COLORS.accent : COLORS.text} />
+                  <MaterialCommunityIcons name="mouse" size={18} color={COLORS.text} />
                   <Text style={[styles.moreText, on && styles.tbLabelOn]}>{b.label}</Text>
-                  {on && <MaterialCommunityIcons name="check" size={18} color={COLORS.accent} />}
+                  {on && <MaterialCommunityIcons name="check" size={18} color={COLORS.text} />}
                 </Pressable>
               );
             })}
@@ -2454,66 +2454,66 @@ const styles = StyleSheet.create({
   title: { color: COLORS.text, fontSize: 15, fontWeight: "800" },
   topScroll: { flex: 1 },
   topScrollContent: { flexDirection: "row", alignItems: "center", gap: 4 },
-  gear: { backgroundColor: COLORS.chip, borderRadius: 999, width: 30, height: 28, alignItems: "center", justifyContent: "center" },
+  gear: { backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, borderRadius: 999, width: 30, height: 28, alignItems: "center", justifyContent: "center" },
   gearText: { color: COLORS.muted, fontSize: 15, fontWeight: "800" },
-  fpsPill: { position: "absolute", top: 6, right: 6, maxWidth: "75%", backgroundColor: "rgba(18,18,20,0.8)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 6 },
+  fpsPill: { position: "absolute", top: 6, right: 6, maxWidth: "75%", backgroundColor: "rgba(9,9,11,0.8)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 6 },
   fpsStats: { flexShrink: 1 },
   fpsSound: { paddingLeft: 6, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: "rgba(255,255,255,0.25)" },
   streamPop: { position: "absolute", top: 4, left: 0, right: 0 },
-  clickSeg: { position: "absolute", left: 6, bottom: 6, flexDirection: "row", gap: 4, backgroundColor: "rgba(22,22,24,0.7)", borderRadius: 999, padding: 3 },
-  clickSegBtn: { width: 34, height: 26, borderRadius: 999, backgroundColor: "rgba(44,44,48,0.9)", alignItems: "center", justifyContent: "center" },
+  clickSeg: { position: "absolute", left: 6, bottom: 6, flexDirection: "row", gap: 4, backgroundColor: "rgba(9,9,11,0.7)", borderRadius: 999, padding: 3 },
+  clickSegBtn: { width: 34, height: 26, borderRadius: 999, backgroundColor: "rgba(39,39,42,0.9)", alignItems: "center", justifyContent: "center" },
   toolbar: { flexDirection: "row", alignItems: "center", gap: 6, height: TOOLBAR_H, paddingHorizontal: 8, marginBottom: 6 },
-  tbBtn: { flex: 1, minWidth: 0, height: TOOLBAR_H, paddingHorizontal: 2, borderRadius: 10, backgroundColor: COLORS.card, alignItems: "center", justifyContent: "center", gap: 2 },
-  tbBtnOn: { backgroundColor: "rgba(94,92,230,0.22)" },
+  tbBtn: { flex: 1, minWidth: 0, height: TOOLBAR_H, paddingHorizontal: 2, borderRadius: 10, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, alignItems: "center", justifyContent: "center", gap: 2 },
+  tbBtnOn: { backgroundColor: COLORS.chip },
   tbBtnPressed: { opacity: 0.7 },
   tbLabel: { color: COLORS.muted, fontSize: 10, fontWeight: "600" },
-  tbLabelOn: { color: COLORS.accent, fontWeight: "700" },
+  tbLabelOn: { color: COLORS.text, fontWeight: "700" },
   morePop: { position: "absolute", right: 0, bottom: 6, width: 220 },
   clickPop: { position: "absolute", left: 0, bottom: 6, width: 220 },
   clickPopHead: { color: COLORS.muted, fontSize: 11, fontWeight: "600", paddingHorizontal: 10, paddingTop: 4, paddingBottom: 6 },
   tbSegLine: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2, minWidth: 0, maxWidth: "100%" },
   tbSegText: { flexShrink: 1 },
   tbSegChevron: { flexShrink: 0 },
-  tbSeg: { flex: 2.4, flexDirection: "row", height: TOOLBAR_H, padding: 3, gap: 3, borderRadius: 12, backgroundColor: COLORS.card },
+  tbSeg: { flex: 2.4, flexDirection: "row", height: TOOLBAR_H, padding: 3, gap: 3, borderRadius: 12, backgroundColor: COLORS.chip },
   tbSegBtn: { flex: 1, minWidth: 0, borderRadius: 9, alignItems: "center", justifyContent: "center", gap: 2 },
-  tbSegOn: { backgroundColor: COLORS.fill },
-  tbSegLabelOn: { color: "#ffffff", fontWeight: "700" },
-  zoomPill: { position: "absolute", bottom: 10, flexDirection: "row", alignItems: "center", gap: 4, height: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: "rgba(22,22,24,0.9)", borderWidth: 1, borderColor: COLORS.line },
+  tbSegOn: { backgroundColor: COLORS.bg },
+  tbSegLabelOn: { color: COLORS.text, fontWeight: "700" },
+  zoomPill: { position: "absolute", bottom: 10, flexDirection: "row", alignItems: "center", gap: 4, height: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: "rgba(9,9,11,0.9)", borderWidth: 1, borderColor: COLORS.line },
   // Below the fps/sound pill in the top-right corner.
   railPos: { top: 40, bottom: 8 },
   zoomPillText: { color: COLORS.text, fontSize: 13, fontWeight: "800" },
   miniCorner: { position: "absolute", left: 6, top: 6 },
   aimWrap: { alignSelf: "flex-start" },
-  moreBox: { backgroundColor: "rgba(28,28,31,0.97)", borderRadius: 14, borderWidth: 1, borderColor: "#3a3a3e", padding: 6, gap: 2 },
+  moreBox: { backgroundColor: "rgba(9,9,11,0.97)", borderRadius: 14, borderWidth: 1, borderColor: COLORS.line, padding: 6, gap: 2 },
   moreItem: { flexDirection: "row", alignItems: "center", gap: 10, height: 44, paddingHorizontal: 10, borderRadius: 10 },
-  moreItemOn: { backgroundColor: "rgba(94,92,230,0.22)" },
+  moreItemOn: { backgroundColor: COLORS.chip },
   moreText: { color: COLORS.text, fontSize: 13, fontWeight: "600", flex: 1 },
   moreNote: { color: COLORS.muted, fontSize: 10 },
-  monPick: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, height: 28, paddingLeft: 10, paddingRight: 6, borderRadius: 14, backgroundColor: COLORS.chip, maxWidth: 130 },
+  monPick: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, height: 28, paddingLeft: 9, paddingRight: 5, borderRadius: 14, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, maxWidth: 130 },
   monPickText: { color: COLORS.text, fontSize: 12, fontWeight: "700", flexShrink: 1 },
   monPop: { position: "absolute", left: 0, top: 4 },
-  monBox: { backgroundColor: "rgba(28,28,31,0.97)", borderRadius: 14, borderWidth: 1, borderColor: "#3a3a3e", padding: 8, maxWidth: 300 },
+  monBox: { backgroundColor: "rgba(9,9,11,0.97)", borderRadius: 14, borderWidth: 1, borderColor: COLORS.line, padding: 8, maxWidth: 300 },
   popStats: { backgroundColor: COLORS.card, borderRadius: 12, marginHorizontal: 8, marginBottom: 4, paddingVertical: 6, paddingHorizontal: 8 },
   controls: { height: CONTROL_H, paddingHorizontal: 8, paddingBottom: CONTROL_PAD, gap: CONTROL_GAP, overflow: "hidden" },
   modes: { flexDirection: "row", alignItems: "center", gap: 4 },
   subTab: { backgroundColor: COLORS.chip, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 10 },
-  subTabActive: { backgroundColor: "#5e5ce6" },
+  subTabActive: { backgroundColor: COLORS.chip },
   subText: { color: COLORS.muted, fontWeight: "700" },
   subTextActive: { color: COLORS.text },
-  hint: { color: "#e5e5ea", fontSize: 11, fontWeight: "700" },
+  hint: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
   transferWrap: { position: "absolute", left: 8, right: 8, top: 36 },
-  clipChip: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(94,92,230,0.92)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
-  clipChipText: { color: "#ffffff", fontSize: 11, fontWeight: "700" },
-  hintPill: { alignSelf: "flex-start", backgroundColor: "rgba(22,22,24,0.8)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
+  clipChip: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(9,9,11,0.92)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
+  clipChipText: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
+  hintPill: { alignSelf: "flex-start", backgroundColor: "rgba(9,9,11,0.8)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
   overlayTop: { position: "absolute", left: 6, right: 6, top: 32, gap: 4 },
   stalled: { backgroundColor: "rgba(127,29,29,0.9)", borderRadius: 8, padding: 8 },
-  stalledText: { color: "#f2f2f5", fontSize: 12, fontWeight: "700", textAlign: "center" },
-  blocked: { backgroundColor: "rgba(44,44,48,0.9)", borderRadius: 8, padding: 6 },
+  stalledText: { color: COLORS.onDanger, fontSize: 12, fontWeight: "700", textAlign: "center" },
+  blocked: { backgroundColor: "rgba(9,9,11,0.9)", borderRadius: 8, padding: 6 },
   blockedText: { color: COLORS.muted, fontSize: 11, fontWeight: "700", textAlign: "center" },
   clickBtn: { flex: 1, backgroundColor: COLORS.chip, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  clickBtnActive: { backgroundColor: "#7c7aff" },
+  clickBtnActive: { backgroundColor: COLORS.fill },
   clickText: { color: COLORS.text, fontWeight: "800", fontSize: 12 },
-  clickTextActive: { color: "#ffffff" },
+  clickTextActive: { color: COLORS.onFill },
   viewerBox: { flex: 1, minHeight: 160, marginHorizontal: 8, marginBottom: 6, position: "relative" },
   viewerWrap: { flex: 1, borderRadius: 12, overflow: "hidden", backgroundColor: "#000" },
   canvasFill: { width: "100%", height: "100%" },
@@ -2525,67 +2525,67 @@ const styles = StyleSheet.create({
     height: RING,
     borderRadius: RING / 2,
     borderWidth: 2,
-    borderColor: "#7c7aff",
+    borderColor: COLORS.text,
     backgroundColor: "transparent",
     alignItems: "center",
     justifyContent: "center",
   },
-  ringLocal: { borderColor: "#ff9f0a" },
-  ringHidden: { borderStyle: "dashed", borderColor: "rgba(124,122,255,0.45)" },
+  ringLocal: { borderColor: COLORS.warn },
+  ringHidden: { borderStyle: "dashed", borderColor: "rgba(250,250,250,0.45)" },
   ringIcon: { textShadowColor: "#000", textShadowRadius: 3 },
-  localChip: { position: "absolute", left: 8, bottom: 8, flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "rgba(28,28,31,0.92)", borderRadius: 999, borderWidth: 1, borderColor: "rgba(255,159,10,0.6)", paddingVertical: 4, paddingHorizontal: 9 },
-  localChipText: { color: "#ff9f0a", fontSize: 11, fontWeight: "600" },
+  localChip: { position: "absolute", left: 8, bottom: 8, flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "rgba(9,9,11,0.92)", borderRadius: 999, borderWidth: 1, borderColor: "rgba(250,204,21,0.6)", paddingVertical: 4, paddingHorizontal: 9 },
+  localChipText: { color: COLORS.warn, fontSize: 11, fontWeight: "600" },
   lookBar: { position: "absolute", left: 0, right: 0, bottom: 0, padding: 6, gap: 6 },
   rulerWrap: { position: "absolute", left: 0, right: 0, bottom: 8, alignItems: "center", gap: 6 },
-  rulerValue: { height: 26, paddingHorizontal: 10, borderRadius: 13, backgroundColor: "#facc15", alignItems: "center", justifyContent: "center" },
-  rulerValueText: { color: "#1c1400", fontSize: 13, fontWeight: "800" },
-  ruler: { width: RULER_W, height: 48, borderRadius: 24, backgroundColor: "rgba(18,18,20,0.9)", borderWidth: 1, borderColor: "rgba(255,255,255,0.13)", overflow: "hidden" },
+  rulerValue: { height: 26, paddingHorizontal: 10, borderRadius: 13, backgroundColor: COLORS.warn, alignItems: "center", justifyContent: "center" },
+  rulerValueText: { color: COLORS.onFill, fontSize: 13, fontWeight: "800" },
+  ruler: { width: RULER_W, height: 48, borderRadius: 24, backgroundColor: "rgba(9,9,11,0.9)", borderWidth: 1, borderColor: "rgba(255,255,255,0.13)", overflow: "hidden" },
   tape: { position: "absolute", left: 0, top: 0, bottom: 0, width: RULER_UNIT * LOG_MAX + 2 },
   rTick: { position: "absolute", top: 17, width: 2, height: 9, marginLeft: -1, borderRadius: 1, backgroundColor: "rgba(255,255,255,0.35)" },
   rTickBig: { top: 9, height: 17, backgroundColor: "rgba(255,255,255,0.85)" },
   rLabel: { position: "absolute", top: 29, width: 24, textAlign: "center", color: "rgba(255,255,255,0.7)", fontSize: 10, fontWeight: "700" },
-  needle: { position: "absolute", left: RULER_W / 2 - 1.5, top: 4, bottom: 4, width: 3, borderRadius: 2, backgroundColor: "#facc15" },
+  needle: { position: "absolute", left: RULER_W / 2 - 1.5, top: 4, bottom: 4, width: 3, borderRadius: 2, backgroundColor: COLORS.warn },
   toolRow: { position: "absolute", left: 6, top: 6, flexDirection: "row", alignItems: "center", gap: 4 },
-  toolBtn: { width: 30, height: 26, borderRadius: 999, backgroundColor: "rgba(22,22,24,0.8)", alignItems: "center", justifyContent: "center" },
-  toolBtnOn: { backgroundColor: "#5e5ce6", borderWidth: 1, borderColor: "#7c7aff" },
-  toolText: { color: "#e5e5ea", fontSize: 13, fontWeight: "800" },
-  toolTextOn: { color: "#a5a1ff" },
-  sharpPill: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(22,22,24,0.7)", borderRadius: 999, paddingVertical: 3, paddingHorizontal: 7 },
+  toolBtn: { width: 30, height: 26, borderRadius: 999, backgroundColor: "rgba(9,9,11,0.8)", alignItems: "center", justifyContent: "center" },
+  toolBtnOn: { backgroundColor: COLORS.chip, borderWidth: 1, borderColor: COLORS.line },
+  toolText: { color: COLORS.text, fontSize: 13, fontWeight: "800" },
+  toolTextOn: { color: COLORS.text },
+  sharpPill: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(9,9,11,0.7)", borderRadius: 999, paddingVertical: 3, paddingHorizontal: 7 },
   sharpDot: { width: 7, height: 7, borderRadius: 4 },
-  sharpText: { color: "#d1d1d6", fontSize: 9, fontWeight: "800" },
-  clickSegInline: { flexDirection: "row", gap: 3, backgroundColor: "rgba(22,22,24,0.7)", borderRadius: 999, padding: 3 },
-  aimBtn: { backgroundColor: "#7c7aff", borderRadius: 999, paddingVertical: 6, paddingHorizontal: 12 },
-  aimText: { color: "#ffffff", fontWeight: "900", fontSize: 12 },
+  sharpText: { color: COLORS.muted, fontSize: 9, fontWeight: "800" },
+  clickSegInline: { flexDirection: "row", gap: 3, backgroundColor: "rgba(9,9,11,0.7)", borderRadius: 999, padding: 3 },
+  aimBtn: { backgroundColor: COLORS.fill, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 12 },
+  aimText: { color: COLORS.onFill, fontWeight: "900", fontSize: 12 },
   reticle: { position: "absolute", left: "50%", top: "50%", width: 40, height: 40, marginLeft: -20, marginTop: -20 },
-  retLine: { position: "absolute", backgroundColor: "#fff", borderRadius: 1, shadowColor: "#000", shadowOpacity: 0.8, shadowRadius: 2, elevation: 2 },
-  retDot: { position: "absolute", left: 17, top: 17, width: 6, height: 6, borderRadius: 3, backgroundColor: "#ef4444" },
+  retLine: { position: "absolute", backgroundColor: COLORS.text, borderRadius: 1, shadowColor: "#000", shadowOpacity: 0.8, shadowRadius: 2, elevation: 2 },
+  retDot: { position: "absolute", left: 17, top: 17, width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.danger },
   viewerBoxFull: { marginHorizontal: 0, marginBottom: 0 },
   lookBottom: { flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "flex-end" },
   zoomRowScroll: { flexGrow: 1, alignItems: "center" },
-  caretBadge: { position: "absolute", top: 6, right: 6, backgroundColor: "rgba(15,23,42,0.75)", borderRadius: 8, paddingVertical: 2, paddingHorizontal: 8 },
-  caretBadgeText: { color: "#e2e8f0", fontSize: 11, fontWeight: "700" },
-  zoomBadge: { backgroundColor: "rgba(124,45,18,0.9)", borderRadius: 8, paddingVertical: 4, paddingHorizontal: 12 },
-  zoomBadgeText: { color: "#fed7aa", fontWeight: "800", fontSize: 12 },
-  minimap: { backgroundColor: "rgba(22,22,24,0.85)", borderRadius: 6, borderWidth: 1, borderColor: "#3a3a3e", overflow: "hidden" },
-  viewport: { position: "absolute", borderWidth: 2, borderColor: "#7c7aff", backgroundColor: "rgba(124,122,255,0.18)" },
+  caretBadge: { position: "absolute", top: 6, right: 6, backgroundColor: "rgba(9,9,11,0.75)", borderRadius: 8, paddingVertical: 2, paddingHorizontal: 8 },
+  caretBadgeText: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
+  zoomBadge: { backgroundColor: "rgba(9,9,11,0.9)", borderRadius: 8, paddingVertical: 4, paddingHorizontal: 12 },
+  zoomBadgeText: { color: COLORS.warn, fontWeight: "800", fontSize: 12 },
+  minimap: { backgroundColor: "rgba(9,9,11,0.85)", borderRadius: 6, borderWidth: 1, borderColor: COLORS.line, overflow: "hidden" },
+  viewport: { position: "absolute", borderWidth: 2, borderColor: COLORS.text, backgroundColor: "rgba(250,250,250,0.18)" },
   thumbWrap: { position: "absolute", left: 6, right: 6, bottom: 6 },
   error: { color: COLORS.danger, paddingHorizontal: 8, textAlign: "center", fontSize: 12 },
   btnRow: { flexDirection: "row", gap: 6, height: PAD_BTN_H },
-  btn: { flex: 1, backgroundColor: COLORS.chip, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  btn: { flex: 1, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   btnMid: { flex: 0, width: 52 },
   btnText: { color: COLORS.text, fontWeight: "700", fontSize: 14 },
-  padCard: { flex: 1, flexDirection: "row", gap: 6, padding: 6, borderRadius: 14, backgroundColor: COLORS.card, borderWidth: StyleSheet.hairlineWidth, borderColor: "#3a3a3e" },
+  padCard: { flex: 1, flexDirection: "row", gap: 6, padding: 6, borderRadius: 14, backgroundColor: COLORS.card, borderWidth: StyleSheet.hairlineWidth, borderColor: COLORS.line },
   // under a finger (a quick tap too); "Ditahan" (btnHeld) takes over after HOLD_SHOW_MS. Fill only:
   // a scale would skew the hit rects measurePadRects() reads when the last finger lifts.
-  btnPressed: { backgroundColor: "#48484d" },
-  btnHeld: { backgroundColor: "#fafafa" },
-  btnTextHeld: { color: "#18181b" },
+  btnPressed: { backgroundColor: COLORS.chip },
+  btnHeld: { backgroundColor: COLORS.fill },
+  btnTextHeld: { color: COLORS.onFill },
   btnTextMid: { fontWeight: "700", fontSize: 10 },
   pad: { flex: 1, overflow: "hidden", alignItems: "center", justifyContent: "center", padding: 2 },
   padText: { color: COLORS.muted, fontSize: 11, lineHeight: 16, textAlign: "center", paddingHorizontal: 8 },
   padLabelWrap: { position: "absolute", top: 6, left: 0, right: 0, alignItems: "center" },
-  padLabel: { height: 30, borderRadius: 15, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: "#fafafa" },
-  padLabelText: { color: "#18181b", fontSize: 12, fontWeight: "700" },
+  padLabel: { height: 30, borderRadius: 15, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: COLORS.fill },
+  padLabelText: { color: COLORS.onFill, fontSize: 12, fontWeight: "700" },
   lagWrap: { position: "absolute", left: 8, right: 64, top: 36 },
   lagBelowWin: { top: 74 },
   winWrap: { position: "absolute", left: 8, right: 64, top: 34 },

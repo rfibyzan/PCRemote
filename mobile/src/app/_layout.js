@@ -7,10 +7,11 @@ import UpdateBanner from "../UpdateBanner";
 import { useEffect } from "react";
 import { startClipSync } from "../clipsync";
 import { startFileTransfer } from "../filexfer";
+import { COLORS } from "../components";
 
 // Dark navigation theme: during the tab cross-fade the navigator background
 // shows through, and the default (light) theme flashed white.
-const THEME = { ...DarkTheme, colors: { ...DarkTheme.colors, background: "#0b0b0d", card: "#141416", border: "#2c2c30", primary: "#a5a1ff" } };
+const THEME = { ...DarkTheme, colors: { ...DarkTheme.colors, background: COLORS.bg, card: COLORS.bg, border: COLORS.line, primary: COLORS.text } };
 
 export default function RootLayout() {
   // Optional local UI font (src/fonts): wait for it so the first frame never
@@ -26,9 +27,9 @@ export default function RootLayout() {
   // Gesture handler root: the Look viewer's pan/pinch/double-tap run on the
   // UI thread through react-native-gesture-handler + Reanimated.
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: "#0b0b0d" }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: COLORS.bg }}>
       <ThemeProvider value={THEME}>
-      <Stack screenOptions={{ headerShown: false, statusBarStyle: "light", statusBarBackgroundColor: "#0b0b0d", contentStyle: { backgroundColor: "#0b0b0d" } }}>
+      <Stack screenOptions={{ headerShown: false, statusBarStyle: "light", statusBarBackgroundColor: COLORS.bg, contentStyle: { backgroundColor: COLORS.bg } }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="connect" />
         <Stack.Screen name="pair" />

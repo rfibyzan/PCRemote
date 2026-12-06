@@ -116,7 +116,7 @@ export function WindowPicker({ visible, list, onPick, onRefresh, onClose }) {
             {list != null && !list.length && <Text style={styles.empty}>Tidak ada jendela. Perbarui agent PC kalau ini terus kosong.</Text>}
             {(list || []).map((w) => (
               <Pressable key={w.id} onPress={() => onPick(w)} style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
-                <MaterialCommunityIcons name="application-outline" size={20} color={COLORS.accent} />
+                <MaterialCommunityIcons name="application-outline" size={20} color={COLORS.muted} />
                 <View style={styles.rowText}>
                   <Text style={styles.rowExe} numberOfLines={1}>
                     {w.exe || "Aplikasi"}
@@ -157,7 +157,7 @@ export function WindowBar({ win, onRefit, onExit }) {
   }
   return (
     <View style={styles.bar}>
-      <MaterialCommunityIcons name="application-outline" size={16} color={COLORS.accent} />
+      <MaterialCommunityIcons name="application-outline" size={16} color={COLORS.text} />
       <Text style={styles.barTitle} numberOfLines={1}>
         {win.min ? `${win.title} (diminimize)` : win.title}
       </Text>
@@ -168,7 +168,7 @@ export function WindowBar({ win, onRefit, onExit }) {
         <MaterialCommunityIcons name="window-minimize" size={17} color={COLORS.text} />
       </Pressable>
       <Pressable onPress={close} hitSlop={6} style={styles.barBtn} accessibilityLabel="Tutup jendela">
-        <MaterialCommunityIcons name="window-close" size={17} color="#ff6b6b" />
+        <MaterialCommunityIcons name="window-close" size={17} color={COLORS.danger} />
       </Pressable>
       <Pressable onPress={onExit} hitSlop={6} style={[styles.barBtn, styles.barExit]} accessibilityLabel="Keluar dari mode jendela">
         <Text style={styles.barExitText}>Semua</Text>
@@ -180,7 +180,7 @@ export function WindowBar({ win, onRefit, onExit }) {
 const styles = StyleSheet.create({
   shade: { flex: 1, justifyContent: "center", padding: 20 },
   panel: { maxHeight: "75%" },
-  sheet: { backgroundColor: "#1c1c1f", borderRadius: 16, borderWidth: 1, borderColor: COLORS.line, maxHeight: "100%", overflow: "hidden" },
+  sheet: { backgroundColor: COLORS.card, borderRadius: 16, borderWidth: 1, borderColor: COLORS.line, maxHeight: "100%", overflow: "hidden" },
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: COLORS.line },
   headTitle: { color: COLORS.text, fontSize: 16, fontWeight: "700" },
   list: { paddingVertical: 4 },
@@ -191,9 +191,9 @@ const styles = StyleSheet.create({
   rowExe: { color: COLORS.text, fontSize: 14, fontWeight: "600" },
   rowTitle: { color: COLORS.muted, fontSize: 12, marginTop: 1 },
   rowTag: { color: COLORS.muted, fontSize: 11 },
-  bar: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(28,28,31,0.94)", borderRadius: 12, borderWidth: 1, borderColor: COLORS.line, paddingVertical: 4, paddingLeft: 10, paddingRight: 4 },
+  bar: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(9,9,11,0.94)", borderRadius: 12, borderWidth: 1, borderColor: COLORS.line, paddingVertical: 4, paddingLeft: 10, paddingRight: 4 },
   barTitle: { flex: 1, color: COLORS.text, fontSize: 12, fontWeight: "500" },
   barBtn: { width: 30, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center" },
   barExit: { width: undefined, paddingHorizontal: 8, backgroundColor: COLORS.fill },
-  barExitText: { color: "#ffffff", fontSize: 11, fontWeight: "700" },
+  barExitText: { color: COLORS.onFill, fontSize: 11, fontWeight: "700" },
 });
