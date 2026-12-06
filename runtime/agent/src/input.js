@@ -1,6 +1,7 @@
 import koffi from "koffi";
 import { execFile } from "node:child_process";
 import { forceUnicode, planChar } from "./keyplan.js";
+import { zoomPlan } from "./zoomplan.js";
 
 const user32 = koffi.load("user32.dll");
 const kernel32 = koffi.load("kernel32.dll");
@@ -387,6 +388,17 @@ export function scroll(dy) {
   const amount = Math.round(Number(dy) || 0);
   if (!amount) return;
   sendInputs([mousePacket(0, 0, amount, MOUSEEVENTF_WHEEL)]);
+}
+
+export function zoomWheel(dy) {
+  const ctrl = describeKey("ctrl");
+  if (!ctrl) return;
+  const packets = zoomPlan(dy).map((step) => {
+    if (step === "ctrl-down") return keyPacket(ctrl.vk, ctrl.scan, ctrl.flagsDown);
+    if (step === "ctrl-up") return keyPacket(ctrl.vk, ctrl.scan, ctrl.flagsUp);
+    return mousePacket(0, 0, step.wheel, MOUSEEVENTF_WHEEL);
+  });
+  if (packets.length) sendInputs(packets);
 }
 
 export function scrollH(dx) {

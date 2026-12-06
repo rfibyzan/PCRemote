@@ -29,6 +29,7 @@ import {
   tapAbsOnMonitor,
   typeText,
   typeKeys,
+  zoomWheel,
   lastInjectTime,
 } from "./input.js";
 import { QUALITY, captureMonitor, cursorOnMonitor, cursorPos as monCursorPos, cursorShape, encodeProfile, frameFingerprint, listDxgiOutputs, listMonitors } from "./monitors.js";
@@ -56,6 +57,7 @@ import { createFileTransfer } from "./filexfer.js";
 import { createCaretWatch } from "./caret.js";
 import { createUiaReader, readWin32Caret } from "./caretread.js";
 import { installSendTo } from "./sendto.js";
+import { createHeldState, subtractHeld } from "./heldstate.js";
 
 // Optional QR on the dashboard (`npm install` pulls "qrcode"). Without it the
 // page still works and simply shows the code.
@@ -391,7 +393,7 @@ function helloPayload() {
     lan: state.lan,
     port: state.port,
     // Lets the phone tell an old agent apart from a failing feature.
-    features: ["winThumbs", "winMax", "apps", "settings", "lan", "audio"],
+    features: ["winThumbs", "winMax", "apps", "settings", "lan", "audio", "zoom", "held"],
     // Release tag ("v1.3.0"), "" in a git checkout: the phone compares it
     // with its own version and suggests updating the app.
     version: agentVersion(),
@@ -438,13 +440,33 @@ async function endGamepad(ws) {
   send(ws, { t: "gamepad", on: false });
 }
 
+/** Let go of whatever this phone still holds (mouse buttons, Alt of a held
+ * Alt+Tab): it can no longer send the release itself. Keys and buttons that
+ * another live phone socket holds stay down (the same phone back on a new
+ * socket after a Wi-Fi blip, before this half-open one timed out). Best-effort. */
+async function releaseHeld(ws) {
+  const own = ws.held?.releasePlan();
+  ws.held?.clear();
+  if (!own) return;
+  const others = [...state.clients]
+    .filter((c) => c !== ws && c.authed && c.readyState === 1 && c.held)
+    .map((c) => c.held.releasePlan());
+  const plan = subtractHeld(own, others);
+  try {
+    if (plan.keys.length) await keyCombo(plan.keys, { release: true });
+    for (const b of plan.buttons) click(b, false, true);
+  } catch {
+    // teardown is best-effort
+  }
+}
+
 let settingsCache = null;
 function settingsStore() {
   if (!settingsCache) settingsCache = createSettingsStore();
   return settingsCache;
 }
 
-const ORDERED_INPUT = new Set(["move", "click", "scroll", "abs", "drag", "key", "combo", "text", "media"]);
+const ORDERED_INPUT = new Set(["move", "click", "scroll", "zoom", "abs", "drag", "key", "combo", "text", "media"]);
 
 async function handleCommand(ws, msg) {
   const mon = monitorFor(ws);
@@ -458,6 +480,9 @@ async function handleCommand(ws, msg) {
     case "scroll":
       if (msg.dx) scrollH(msg.dx);
       if (msg.dy) scroll(msg.dy);
+      break;
+    case "zoom":
+      zoomWheel(msg.dy);
       break;
     case "abs":
       if (msg.click) await tapAbsOnMonitor(mon, msg.x, msg.y, msg.click);
@@ -1493,6 +1518,7 @@ async function main() {
     ws.link = "wifi";
     ws.wantsCam = false;
     ws.crop = { x: 0, y: 0, w: 1, h: 1 };
+    ws.held = createHeldState();
     ws.on("message", async (raw) => {
       ws.isAlive = true;
       let msg;
@@ -1533,6 +1559,7 @@ async function main() {
       // Input must reach Windows in the order it was sent. A tap now waits a
       // frame between move and click, so without this chain the next message
       // (a drag start, a key) would run in the middle of it.
+      ws.held.note(msg);
       const run = () =>
         handleCommand(ws, msg).catch((err) => send(ws, { t: "error", m: publicErr(err) }));
       if (ORDERED_INPUT.has(msg.t)) {
@@ -1555,6 +1582,8 @@ async function main() {
       video.stop(ws);
       audio.stop(ws);
       if (ws.gameSession) endGamepad(ws).catch(() => {});
+      // after any input still queued, so a late hold cannot outlive the release
+      (ws.inputChain || Promise.resolve()).catch(() => {}).then(() => releaseHeld(ws));
       if (![...state.clients].some((c) => c.wantsCam)) stopWebcam();
     });
   });

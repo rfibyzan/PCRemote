@@ -15,7 +15,7 @@
  * BAR: scroll strip (scrollbar.js; natural direction by default, ⚙ toggle). The camera is shared across PAD/TYPE/WIN.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Image, Keyboard, Pressable, StyleSheet, Vibration, View } from "react-native";
+import { Alert, AppState, Image, Keyboard, Pressable, StyleSheet, Vibration, View } from "react-native";
 import Text from "./AppText";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -38,7 +38,7 @@ import { StatusBar } from "expo-status-bar";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { COLORS, MonitorChips, ScreenView, getLastFullFrame } from "./components";
 import { applyOrientation } from "./orientation";
-import { MotionView, PressScale } from "./motion";
+import { MotionView, PressScale, useLatched } from "./motion";
 import VideoLayer from "./videoview";
 import { VideoToggle, isVideoActive } from "./video";
 import { ConnDot, LagBanner, StreamControls, StreamHealth, StreamStats, getSel, setSel, useMonitorSource, useSel } from "./controls";
@@ -76,6 +76,10 @@ import {
 } from "./camera";
 import { caretTarget, followCam, shouldRezoom, textPxFromZoom, zoomForText } from "./caretmath";
 import { setCaretTextPx, useCaretPref } from "./caretpref";
+import GestureGuide, { markGuideShown, shouldAutoShowGuide } from "./gestureguide";
+import { createPadGesture } from "./padgesture";
+import { createPadTouchRouter } from "./padtouch";
+import { flingStep } from "./scrollmath";
 
 const RING = 22;
 const PAD_BTN_H = 48; // PAD Kiri / tengah / Kanan row (tablayout.test: rowHeight(1, [48]))
@@ -115,13 +119,12 @@ function clamp01(v) {
   return Math.max(0, Math.min(1, Number(v) || 0));
 }
 
-// Klik mode: the mouse button a tap clicks (row above the toolbar).
+// Klik mode: the mouse button a tap clicks (chosen in the Klik toolbar popover).
 const MOUSE_BTNS = [
   { id: "left", label: "Kiri" },
   { id: "right", label: "Kanan" },
   { id: "middle", label: "Tengah" },
 ];
-const MOUSE_ROW_H = 40;
 
 // Socket-global last-sent crop (shared by all panels + GAME Fit/restore).
 // The agent keeps ONE crop per socket, so duplicates across panels would
@@ -185,10 +188,14 @@ function Toolbar({ items }) {
                 accessibilityLabel={sg.label}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: sg.on }}
-                style={({ pressed }) => [styles.tbSegBtn, sg.on && styles.tbSegOn, pressed && styles.tbBtnPressed]}
+                accessibilityHint={sg.hint}
+                style={({ pressed }) => [styles.tbSegBtn, sg.flex && { flex: sg.flex }, sg.on && styles.tbSegOn, pressed && styles.tbBtnPressed]}
               >
                 <MaterialCommunityIcons name={sg.icon} size={18} color={sg.on ? "#ffffff" : COLORS.muted} />
-                <Text style={[styles.tbLabel, sg.on && styles.tbSegLabelOn]} numberOfLines={1}>{sg.label}</Text>
+                <View style={styles.tbSegLine}>
+                  <Text style={[styles.tbLabel, styles.tbSegText, sg.on && styles.tbSegLabelOn]} numberOfLines={1}>{sg.label}</Text>
+                  {sg.chevron && <MaterialCommunityIcons name="chevron-down" size={12} color="#ffffff" style={styles.tbSegChevron} />}
+                </View>
               </PressScale>
             ))}
           </View>
@@ -250,6 +257,34 @@ function takeHint() {
   SecureStore.setItemAsync(STORE_HINTS, String(hintCount.n)).catch(() => {});
   return true;
 }
+
+// The pad's 3-line gesture hint: shown until PAD_HINT_SHOWS pad gestures
+// have finished (count kept on the phone).
+const STORE_PAD_HINT = "pcremote.padhint";
+const PAD_HINT_SHOWS = 10;
+const padHintCount = { n: 0, loaded: false };
+const padHintLoad = SecureStore.getItemAsync(STORE_PAD_HINT)
+  .then((v) => {
+    padHintCount.n = Number(v) || 0;
+    padHintCount.loaded = true;
+  })
+  .catch(() => {
+    padHintCount.loaded = true;
+  });
+const PAD_HINT = "1 jari = gerak · 2 jari = scroll · cubit = zoom\nTap = klik · tap 2 jari = klik kanan · 3 jari = pindah app\nTahan Klik kiri sambil geser = seret";
+const HOLD_SHOW_MS = 250; // a Klik button held this long shows "Ditahan"
+const PAD_LABEL_HIDE_MS = 600;
+// An agent from before pinch zoom ignores "zoom" messages (they are still
+// sent, harmless): the pinch label says the PC needs updating instead.
+const PAD_ZOOM_OLD_AGENT = "Perlu agent PC baru";
+function agentZooms() {
+  const features = getStatus().hello?.features;
+  return Array.isArray(features) && features.includes("zoom");
+}
+const A11Y_ACTIVATE = [{ name: "activate" }];
+// The gesture guide opens by itself the first time the pad is shown: checked
+// once per app run.
+let guideChecked = false;
 
 function monitorLabel(current) {
   if (String(current) === "all") return "Semua";
@@ -314,6 +349,38 @@ export default function ViewerPanel({ active = "" }) {
   const cropRef = useMemo(() => ({ get current() { return getSel().crop; } }), []);
   const clickBtnRef = useRef(clickBtn);
   clickBtnRef.current = clickBtn;
+  // Touchpad gesture engine (padgesture.js), one per viewer.
+  const padEngine = useRef(createPadGesture({ clickBtn: () => clickBtnRef.current || "left" }));
+  const padPollTimer = useRef(null); // fires the engine's held-back tap click
+  const padFling = useRef(null); // 2-finger pan glide interval
+  const padEngineDown = useRef(null); // button pressed by the engine's tap-and-drag
+  const padAltHeld = useRef(false); // the engine's 3-finger swipe holds Alt on the PC
+  const padRouter = useRef(createPadTouchRouter()); // which touch is the pad's, which a Klik button's
+  const padRects = useRef({ pad: null, left: null, middle: null, right: null }); // page coords
+  // Stable ref callbacks (a new one per render would detach/attach every render).
+  const padEls = useRef({ pad: null, left: null, middle: null, right: null });
+  const [padElRef] = useState(() => {
+    const at = (k) => (el) => {
+      padEls.current[k] = el;
+      if (!el) padRects.current[k] = null; // hidden: no touch can start on it
+    };
+    return { pad: at("pad"), left: at("left"), middle: at("middle"), right: at("right") };
+  });
+  // What was held when the socket closed; released again on the next hello.
+  const heldAtDrop = useRef(null);
+  const [padLabel, setPadLabel] = useState(null);
+  const padLabelTimer = useRef(null);
+  const padLabelText = useLatched(padLabel);
+  const [padHint, setPadHint] = useState(() => padHintCount.loaded && padHintCount.n < PAD_HINT_SHOWS);
+  useEffect(() => {
+    let live = true;
+    padHintLoad.then(() => {
+      if (live) setPadHint(padHintCount.n < PAD_HINT_SHOWS);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   // Optional WIN-only hook: release held Alt-Tab when the viewer is tapped.
   const onTapRef = useRef(onTap);
   onTapRef.current = onTap;
@@ -334,7 +401,11 @@ export default function ViewerPanel({ active = "" }) {
   }
   const cropTimer = useRef(null);
   const lastRef = useRef(null);
+  // Klik button held down (its mouse button is down on the PC), or false.
   const dragRef = useRef(false);
+  const [pressedBtn, setPressedBtn] = useState(null); // Klik button under a finger: pressed look at once
+  const [heldBtn, setHeldBtn] = useState(null); // shown as "Ditahan" after HOLD_SHOW_MS
+  const holdTimer = useRef(null);
   const vTouch = useRef(null);
   // Last completed tap (for double/triple-tap word/line select).
   const tapRef = useRef({ t: 0, x: 0, y: 0 });
@@ -346,11 +417,32 @@ export default function ViewerPanel({ active = "" }) {
   const [reticle, setReticle] = useState(false);
   const [full, setFull] = useState(false);
   // v2 chrome: monitor picker / Lainnya popovers, zoom slider shown on demand
-  // (Zoom button or while zoomed), PAD Drag toggle (latched mouse button).
+  // (Zoom button or while zoomed).
   const [monOpen, setMonOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  useEffect(() => {
+    if (!touchpad || guideChecked) return;
+    guideChecked = true;
+    shouldAutoShowGuide().then((show) => {
+      if (!show) return;
+      markGuideShown();
+      setGuideOpen(true);
+    });
+  }, [touchpad]);
+  const [clickMenuOpen, setClickMenuOpen] = useState(false);
+  // Mode can also change from outside the toolbar; never keep the popover armed in Lihat.
+  useEffect(() => {
+    if (looking) setClickMenuOpen(false);
+  }, [looking]);
+  // Hidden by the keyboard bar: drop menus so no invisible backdrop stays.
+  useEffect(() => {
+    if (typing) {
+      setClickMenuOpen(false);
+      setMoreOpen(false);
+    }
+  }, [typing]);
   const [zoomOpen, setZoomOpen] = useState(false);
-  const [dragOn, setDragOn] = useState(false);
   // The ruler (from the Zoom button or the zoom pill) hides again after 3 s
   // untouched; while zoomed in, the level stays readable on the small pill.
   useEffect(() => {
@@ -358,10 +450,6 @@ export default function ViewerPanel({ active = "" }) {
     const t = setTimeout(() => setZoomOpen(false), 3000);
     return () => clearTimeout(t);
   }, [zoomOpen, sliderHot]);
-  // Touchpad tap detection: max fingers, travel and start time of a touch.
-  const padTap = useRef(null);
-  // A touch that began on the Drag button: no pointer move, no tap-click.
-  const padSkip = useRef(false);
   // Newest frame matches the region asked for (sharp) or not yet (loading).
   const [sharp, setSharp] = useState(true);
   const sharpRef = useRef(true);
@@ -418,7 +506,9 @@ export default function ViewerPanel({ active = "" }) {
   // Also release any held mouse button so the PC never stays stuck DOWN.
   useEffect(() => {
     return () => {
-      releaseHoldSilent();
+      cancelPad();
+      if (padLabelTimer.current) clearTimeout(padLabelTimer.current);
+      padLabelTimer.current = null;
       try {
         deactivateKeepAwake().catch(() => {});
       } catch {
@@ -433,6 +523,8 @@ export default function ViewerPanel({ active = "" }) {
       cropTimer.current = tickTimer.current = null;
       vTouch.current = null;
     };
+    // cancelPad only touches refs and state setters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Held-button safety: socket close / new hello / click-button switch must
@@ -502,22 +594,57 @@ export default function ViewerPanel({ active = "" }) {
     stopEdgePan();
     setFull(false);
     setStreamOpen(false);
-    if (dragRef.current) releaseHoldSilent();
+    cancelPad();
     // the helpers only touch refs and module state
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
   const prevClickBtn = useRef(clickBtn);
   useEffect(() => {
-    if (prevClickBtn.current !== clickBtn && dragRef.current) releaseHoldSilent();
+    if (prevClickBtn.current !== clickBtn) cancelPad();
     prevClickBtn.current = clickBtn;
+    // cancelPad only touches refs and state setters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clickBtn]);
   useEffect(() => {
     return addListener((event) => {
-      if (event.t === "close" || event.t === "hello") {
-        releaseHoldSilent();
+      if (event.t === "close") {
+        // Messages are dropped while disconnected, so the releases cancelPad
+        // sends never arrive: remember what was down and release it on hello.
+        const btns = [padEngineDown.current, dragRef.current].filter(Boolean);
+        const prev = heldAtDrop.current;
+        if (btns.length || padAltHeld.current || prev) {
+          heldAtDrop.current = {
+            btns: [...new Set([...(prev?.btns || []), ...btns])],
+            alt: Boolean(prev?.alt || padAltHeld.current),
+          };
+        }
+        cancelPad();
         vTouch.current = null;
+      } else if (event.t === "hello") {
+        cancelPad();
+        vTouch.current = null;
+        const held = heldAtDrop.current;
+        heldAtDrop.current = null;
+        if (held) {
+          let sent = true;
+          for (const b of held.btns) sent = send(msg.click(b, false, true)) && sent;
+          if (held.alt) sent = send(msg.combo(["alt", "shift"], false, true)) && sent;
+          if (!sent) heldAtDrop.current = held; // still offline: try again on the next hello
+        }
       }
     });
+    // cancelPad only touches refs and state setters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // App sent to the background (home, recents, a call): let go of the pad so
+  // no Alt or mouse button stays down on the PC.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s !== "active") cancelPad();
+    });
+    return () => sub.remove();
+    // cancelPad only touches refs and state setters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Cross-tab resync: the camera is shared (resolution-independent) across
@@ -588,6 +715,7 @@ export default function ViewerPanel({ active = "" }) {
           // best-effort
         }
         vTouch.current = null;
+        cancelPad();
         stopEdgePan();
         setFull(false);
         if (cropTimer.current) {
@@ -1348,98 +1476,220 @@ export default function ViewerPanel({ active = "" }) {
     }
   }
 
-  function onTouchStart(e) {
-    const touches = e.nativeEvent.touches;
-    const t = touches[0];
-    if (padSkip.current) {
-      padTap.current = null;
-      lastRef.current = null;
-      return;
+  // ---- PAD control area: Klik buttons + touchpad ----
+  // Android sends every pointer of a gesture to the view the first finger hit,
+  // so the Klik row and the pad share one set of raw touch handlers on their
+  // common parent (styles.controls). padtouch.js gives each touch to whatever
+  // its start point hit: the pad (gesture engine) or a Klik button. Rects are
+  // in page coordinates (View.measure pageX/pageY), like touch pageX/pageY.
+  const evTouches = (list) => Array.from(list || [], (t) => ({ id: t.identifier, x: t.pageX, y: t.pageY }));
+
+  function measurePadRects() {
+    for (const k of Object.keys(padEls.current)) {
+      const el = padEls.current[k];
+      if (!el) {
+        padRects.current[k] = null;
+        continue;
+      }
+      try {
+        el.measure((x, y, w, h, px, py) => {
+          if ([w, h, px, py].every(Number.isFinite)) padRects.current[k] = { x: px, y: py, w, h };
+        });
+      } catch {
+        // keep the last rect
+      }
     }
-    lastRef.current = { x: t.pageX, y: t.pageY };
-    const p = padTap.current;
-    if (!p || touches.length === 1) padTap.current = { at: Date.now(), fingers: touches.length, travel: 0 };
-    else p.fingers = Math.max(p.fingers, touches.length);
   }
 
-  function onTouchMove(e) {
-    const touches = e.nativeEvent.touches;
-    const t = touches[0];
-    if (padSkip.current || !t) return;
-    const last = lastRef.current;
-    if (!last) {
-      lastRef.current = { x: t.pageX, y: t.pageY };
+  function stopPadFling() {
+    if (padFling.current) {
+      clearInterval(padFling.current);
+      padFling.current = null;
+    }
+  }
+
+  function startPadFling(vx, vy) {
+    stopPadFling();
+    let v = { x: vx, y: vy };
+    padFling.current = setInterval(() => {
+      sendSwipeScroll(v.x * 16, v.y * 16);
+      v = { x: flingStep(v.x), y: flingStep(v.y) };
+      if (!v.x && !v.y) stopPadFling();
+    }, 16);
+  }
+
+  function showPadLabel(text) {
+    if (padLabelTimer.current) clearTimeout(padLabelTimer.current);
+    padLabelTimer.current = null;
+    if (text != null) {
+      setPadLabel(text);
       return;
     }
-    const dx = (t.pageX - last.x) * 1.5;
-    const dy = (t.pageY - last.y) * 1.5;
-    lastRef.current = { x: t.pageX, y: t.pageY };
-    if (padTap.current) {
-      padTap.current.fingers = Math.max(padTap.current.fingers, touches.length);
-      padTap.current.travel += Math.abs(dx) + Math.abs(dy);
-    }
-    if (touches.length === 2) {
+    padLabelTimer.current = setTimeout(() => {
+      padLabelTimer.current = null;
+      setPadLabel(null);
+    }, PAD_LABEL_HIDE_MS);
+  }
+
+  function padDispatch(actions) {
+    for (const a of actions) {
+      if (a.type === "move") send(msg.move(a.dx, a.dy));
       // Direction/speed follow the ⚙ scroll setting (natural by default).
-      sendSwipeScroll(dx, dy);
-      return;
+      else if (a.type === "scroll") sendSwipeScroll(a.dx, a.dy);
+      else if (a.type === "zoom") send(msg.zoom(a.dy));
+      else if (a.type === "fling") startPadFling(a.vx, a.vy);
+      else if (a.type === "combo") {
+        if (a.hold) padAltHeld.current = true;
+        else if (a.release && a.keys.includes("alt")) padAltHeld.current = false;
+        send(msg.combo(a.keys, a.hold, a.release));
+      }
+      else if (a.type === "label") showPadLabel(a.zoom && !agentZooms() ? PAD_ZOOM_OLD_AGENT : a.text);
+      // A held Klik button owns the mouse: pad taps must not click through
+      // (a click would release it), and a tap-and-drag stays out of its way.
+      else if (a.type === "click") {
+        if (!dragRef.current) send(msg.click(a.btn, true, true));
+      } else if (a.type === "down") {
+        if (!dragRef.current) {
+          padEngineDown.current = a.btn;
+          send(msg.click(a.btn, true, false));
+        }
+      } else if (a.type === "up") {
+        if (padEngineDown.current === a.btn) {
+          padEngineDown.current = null;
+          send(msg.click(a.btn, false, true));
+        }
+      }
     }
-    send(msg.move(dx, dy));
-  }
-
-  function onTouchEnd(e) {
-    lastRef.current = null;
-    // Touchpad taps (laptop style): short touch that barely moved.
-    // 1 finger = click, 2 fingers = right click. Waits for the last finger.
-    if ((e?.nativeEvent?.touches?.length || 0) > 0) return;
-    if (padSkip.current) {
-      padSkip.current = false;
-      padTap.current = null;
-      return;
-    }
-    const p = padTap.current;
-    padTap.current = null;
-    if (!p || Date.now() - p.at > 250 || p.travel > 12) return;
-    if (dragRef.current) return; // Drag latched: taps must not click through
-    if (p.fingers === 2) send(msg.click("right", true, true));
-    else if (p.fingers === 1) send(msg.click("left", true, true));
-  }
-
-  function onPadCancel() {
-    lastRef.current = null;
-    padTap.current = null;
-    padSkip.current = false;
-  }
-
-  function toggleDrag() {
-    if (dragRef.current) {
-      releaseLeft();
-      setDragOn(false);
-    } else {
-      holdLeft();
-      setDragOn(true);
+    // The engine holds a 1-finger tap's click back for a possible double tap /
+    // tap-and-drag: one timer fires it when due.
+    if (padPollTimer.current) clearTimeout(padPollTimer.current);
+    padPollTimer.current = null;
+    const due = padEngine.current.due();
+    if (due != null) {
+      padPollTimer.current = setTimeout(() => {
+        padPollTimer.current = null;
+        padDispatch(padEngine.current.poll(Date.now()));
+      }, Math.max(0, due - Date.now()));
     }
   }
 
-  function holdLeft() {
-    // Hold follows the selected Click button (L/R/M) so right-hold drags work.
-    const btn = clickBtnRef.current || "left";
+  function onCtlTouchStart(e) {
+    const ne = e?.nativeEvent || {};
+    const all = evTouches(ne.touches);
+    const changed = evTouches(ne.changedTouches || ne.touches).map((t) => t.id);
+    const r = padRouter.current.start(all, changed, padRects.current);
+    const now = Date.now();
+    for (const b of r.release) liftBtn(b);
+    if (r.padLifted) padEnd(r.pad, now);
+    for (const b of r.press) pressBtn(b);
+    if (r.padStart) {
+      stopPadFling(); // a pad touch stops the glide
+      padDispatch(padEngine.current.start(r.pad, now));
+    }
+  }
+
+  function onCtlTouchMove(e) {
+    const pad = padRouter.current.move(evTouches(e?.nativeEvent?.touches));
+    if (pad.length) padDispatch(padEngine.current.move(pad, Date.now()));
+  }
+
+  function onCtlTouchEnd(e) {
+    const r = padRouter.current.end(evTouches(e?.nativeEvent?.touches));
+    for (const b of r.release) liftBtn(b);
+    if (r.padLifted) padEnd(r.pad, Date.now());
+    if (!e?.nativeEvent?.touches?.length) measurePadRects(); // fresh rects for the next touch
+  }
+
+  function padEnd(still, now) {
+    padDispatch(padEngine.current.end(still, now));
+    if (still.length) return;
+    // A tap made while a Klik button is held never clicks (it would release
+    // the button): drop the engine's held-back tap now. due() is set only
+    // when no pad gesture is live, so cancel() just clears that tap.
+    if (dragRef.current && padEngine.current.due() != null) padDispatch(padEngine.current.cancel());
+    notePadGesture();
+  }
+
+  /** Abort the pad gesture and release anything held (engine drag / Alt, Klik button). */
+  function cancelPad() {
+    padRouter.current.cancel();
+    stopPadFling();
+    padDispatch(padEngine.current.cancel());
+    releaseHoldSilent();
+  }
+
+  function notePadGesture() {
+    if (!padHintCount.loaded || padHintCount.n >= PAD_HINT_SHOWS) return;
+    padHintCount.n += 1;
+    SecureStore.setItemAsync(STORE_PAD_HINT, String(padHintCount.n)).catch(() => {});
+    if (padHintCount.n >= PAD_HINT_SHOWS) setPadHint(false);
+  }
+
+  // Klik kiri / tengah / kanan work like a laptop's physical touchpad
+  // buttons: press = mouse button down on the PC, lift = up. A quick tap is
+  // a normal click; held, another finger on the pad drags.
+  function pressBtn(btn) {
+    // The pad's tap-and-drag already holds this button: nothing to add.
+    if (padEngineDown.current === btn) return;
+    // A pad tap made before this press still clicks, now, before the button
+    // goes down (poll(Infinity) = "it is due").
+    if (padEngine.current.due() != null) padDispatch(padEngine.current.poll(Number.POSITIVE_INFINITY));
+    if (dragRef.current) releaseHoldSilent();
     dragRef.current = btn;
+    setPressedBtn(btn);
     send(msg.click(btn, true, false));
+    holdTimer.current = setTimeout(() => {
+      holdTimer.current = null;
+      if (dragRef.current === btn) setHeldBtn(btn);
+    }, HOLD_SHOW_MS);
   }
 
-  function releaseLeft() {
-    const btn = dragRef.current || clickBtnRef.current || "left";
-    if (dragRef.current) {
-      dragRef.current = false;
-      send(msg.click(btn, false, true));
-    }
+  function liftBtn(btn) {
+    if (dragRef.current !== btn) return; // already released (blur, reconnect, ...) or never pressed
+    releaseHoldSilent();
+  }
+
+  /** A Klik button: a plain View driven by the control-area touch router
+   * (onCtlTouch*). TalkBack/VoiceOver "activate" sends a full click. */
+  function klikBtn(btn, a11y, label) {
+    const held = heldBtn === btn;
+    const pressed = pressedBtn === btn;
+    return (
+      <View
+        ref={padElRef[btn]}
+        collapsable={false}
+        onLayout={measurePadRects}
+        style={[styles.btn, btn === "middle" && styles.btnMid, pressed && styles.btnPressed, held && styles.btnHeld]}
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={a11y}
+        accessibilityActions={A11Y_ACTIVATE}
+        onAccessibilityAction={(e) => {
+          if (e.nativeEvent.actionName === "activate") send(msg.click(btn, true, true));
+        }}
+      >
+        {held ? (
+          <Text style={[label ? styles.btnText : styles.btnTextMid, styles.btnTextHeld]} numberOfLines={1}>
+            Ditahan
+          </Text>
+        ) : label ? (
+          <Text style={styles.btnText}>{label}</Text>
+        ) : (
+          <MaterialCommunityIcons name="mouse" size={20} color={COLORS.muted} />
+        )}
+      </View>
+    );
   }
 
   function releaseHoldSilent() {
     // Best-effort UP so the PC never thinks a button is stuck DOWN after
-    // tab blur / unmount / reconnect / click-button switch.
+    // tab blur / unmount / reconnect / click-button switch. Releases a held
+    // Klik button; the pad's tap-and-drag is released by the engine's cancel().
     const btn = dragRef.current;
-    setDragOn(false);
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+    setHeldBtn(null);
+    setPressedBtn(null);
     if (btn) {
       dragRef.current = false;
       try {
@@ -1722,6 +1972,7 @@ export default function ViewerPanel({ active = "" }) {
           <Pressable
             onPress={() => {
               setMoreOpen(false);
+              setClickMenuOpen(false);
               setMonOpen((v) => !v);
             }}
             hitSlop={6}
@@ -1989,12 +2240,13 @@ export default function ViewerPanel({ active = "" }) {
         {current !== "cam" && <EdgeRail style={styles.railPos} />}
         {overlay}
         {!full && <TransferPanel style={styles.transferWrap} />}
-        {(monOpen || moreOpen) && (
+        {(monOpen || moreOpen || clickMenuOpen) && (
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={() => {
               setMonOpen(false);
               setMoreOpen(false);
+              setClickMenuOpen(false);
             }}
             accessibilityLabel="Tutup menu"
           />
@@ -2027,28 +2279,38 @@ export default function ViewerPanel({ active = "" }) {
                 },
                 camTools && { id: "full", icon: "fullscreen", label: "Layar penuh", onPress: toggleFull },
                 camTools && { id: "aim", icon: "crosshairs", label: "Bidik presisi", on: reticle, onPress: () => setReticle((v) => !v) },
+                touchpad && { id: "gestures", icon: "help-circle-outline", label: "Panduan gestur", onPress: () => setGuideOpen(true) },
                 { id: "fold", icon: fold ? "chevron-up" : "chevron-down", label: fold ? "Tampilkan kontrol" : "Lipat kontrol", on: fold, onPress: () => setSel({ fold: !fold }) },
               ]}
             />
           </Block>
         </MotionView>
+        <MotionView visible={clickMenuOpen && !looking && !typing} kind="pop" origin="bottom left" style={styles.clickPop}>
+          <Block style={styles.moreBox}>
+            <Text style={styles.clickPopHead}>Tap di layar = klik …</Text>
+            {MOUSE_BTNS.map((b) => {
+              const on = clickBtn === b.id;
+              return (
+                <Pressable
+                  key={b.id}
+                  onPress={() => {
+                    setSel({ clickBtn: b.id });
+                    setClickMenuOpen(false);
+                  }}
+                  style={({ pressed }) => [styles.moreItem, on && styles.moreItemOn, pressed && styles.tbBtnPressed]}
+                  accessibilityLabel={`Tombol mouse ${b.label}`}
+                  accessibilityState={{ selected: on }}
+                >
+                  <MaterialCommunityIcons name="mouse" size={18} color={on ? COLORS.accent : COLORS.text} />
+                  <Text style={[styles.moreText, on && styles.tbLabelOn]}>{b.label}</Text>
+                  {on && <MaterialCommunityIcons name="check" size={18} color={COLORS.accent} />}
+                </Pressable>
+              );
+            })}
+          </Block>
+        </MotionView>
+        <GestureGuide visible={guideOpen} onClose={() => setGuideOpen(false)} />
       </View>
-      {!full && !typing && !looking && (
-        // Klik: which mouse button a tap on the screen clicks, always visible.
-        <View style={styles.mouseRow}>
-          {MOUSE_BTNS.map((b) => (
-            <PressScale
-              key={b.id}
-              onPress={() => setSel({ clickBtn: b.id })}
-              style={[styles.mouseBtn, clickBtn === b.id && styles.mouseBtnOn]}
-              accessibilityLabel={`Tombol mouse ${b.label}`}
-              accessibilityState={{ selected: clickBtn === b.id }}
-            >
-              <Text style={[styles.mouseText, clickBtn === b.id && styles.mouseTextOn]}>{b.label}</Text>
-            </PressScale>
-          ))}
-        </View>
-      )}
       {!full && !typing && (
         <Toolbar
           items={[
@@ -2057,8 +2319,33 @@ export default function ViewerPanel({ active = "" }) {
             {
               id: "mode",
               segment: [
-                { id: "look", icon: "eye-outline", label: "Lihat", on: looking, onPress: () => setSel({ mode: "Look" }) },
-                { id: "click", icon: "cursor-default-click-outline", label: "Klik", on: !looking, onPress: () => setSel({ mode: "Click" }) },
+                {
+                  id: "look",
+                  icon: "eye-outline",
+                  label: "Lihat",
+                  on: looking,
+                  onPress: () => {
+                    setClickMenuOpen(false);
+                    setSel({ mode: "Look" });
+                  },
+                },
+                {
+                  id: "click",
+                  icon: "cursor-default-click-outline",
+                  label: looking ? "Klik" : `Klik · ${(MOUSE_BTNS.find((b) => b.id === clickBtn) || MOUSE_BTNS[0]).label}`,
+                  chevron: !looking,
+                  flex: 1.6,
+                  hint: looking ? undefined : "Pilih tombol mouse",
+                  on: !looking,
+                  onPress: () => {
+                    if (looking) {
+                      setSel({ mode: "Click" });
+                    } else {
+                      setMoreOpen(false);
+                      setClickMenuOpen((v) => !v);
+                    }
+                  },
+                },
               ],
             },
             // One Zoom / Pas layar toggle: at Fit it opens/closes the zoom
@@ -2092,6 +2379,7 @@ export default function ViewerPanel({ active = "" }) {
               on: moreOpen || reticle || fold,
               onPress: () => {
                 setMonOpen(false);
+                setClickMenuOpen(false);
                 setMoreOpen((v) => !v);
               },
             },
@@ -2099,7 +2387,14 @@ export default function ViewerPanel({ active = "" }) {
         />
       )}
       {!full && !typing && (!fold || thumbsOn) && (
-      <View style={styles.controls}>
+      <View
+        style={styles.controls}
+        onLayout={measurePadRects}
+        onTouchStart={onCtlTouchStart}
+        onTouchMove={onCtlTouchMove}
+        onTouchEnd={onCtlTouchEnd}
+        onTouchCancel={cancelPad}
+      >
       {thumbsOn ? (
         // Jendela (B): the window list takes the control area, the stream stays clear.
         <WindowThumbBar
@@ -2120,39 +2415,26 @@ export default function ViewerPanel({ active = "" }) {
       <>
       {actions && (
         <View style={styles.btnRow}>
-          <PressScale onPress={() => send(msg.click("left", true, true))} style={styles.btn} accessibilityLabel="Klik kiri">
-            <Text style={styles.btnText}>Kiri</Text>
-          </PressScale>
-          <PressScale onPress={() => send(msg.click("middle", true, true))} style={[styles.btn, styles.btnMid]} accessibilityLabel="Klik tengah">
-            <MaterialCommunityIcons name="mouse" size={20} color={COLORS.muted} />
-          </PressScale>
-          <PressScale onPress={() => send(msg.click("right", true, true))} style={styles.btn} accessibilityLabel="Klik kanan">
-            <Text style={styles.btnText}>Kanan</Text>
-          </PressScale>
+          {klikBtn("left", "Klik kiri", "Kiri")}
+          {klikBtn("middle", "Klik tengah", null)}
+          {klikBtn("right", "Klik kanan", "Kanan")}
         </View>
       )}
       {touchpad && (
         <View style={styles.padCard}>
-          <View style={styles.pad} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onPadCancel}>
-            <Pressable
-              onPress={toggleDrag}
-              onTouchStart={() => {
-                padSkip.current = true;
-              }}
-              hitSlop={6}
-              style={[styles.dragBtn, dragOn && styles.dragBtnOn]}
-              accessibilityLabel={dragOn ? "Lepas drag" : "Mulai drag"}
-            >
-              <MaterialCommunityIcons name="hand-back-right-outline" size={15} color={dragOn ? "#ffffff" : COLORS.text} />
-              <Text style={[styles.dragText, dragOn && styles.dragTextOn]}>
-                {dragOn ? "Lepas" : clickBtn === "right" ? "Drag R" : clickBtn === "middle" ? "Drag M" : "Drag"}
-              </Text>
-            </Pressable>
-            <Text style={styles.padText} numberOfLines={2}>
-              {dragOn
-                ? "Drag aktif: geser untuk menyeret, tap Lepas untuk selesai"
-                : "Geser = gerak · 2 jari = scroll · Tap = klik · Tap 2 jari = klik kanan"}
-            </Text>
+          <View ref={padElRef.pad} collapsable={false} onLayout={measurePadRects} style={styles.pad}>
+            {padHint && (
+              <View pointerEvents="none">
+                <Text style={styles.padText}>{PAD_HINT}</Text>
+              </View>
+            )}
+            <View pointerEvents="none" style={styles.padLabelWrap}>
+              <MotionView visible={!!padLabel} kind="fade" style={styles.padLabel} pointerEvents="none">
+                <Text style={styles.padLabelText} numberOfLines={1}>
+                  {padLabelText}
+                </Text>
+              </MotionView>
+            </View>
           </View>
         </View>
       )}
@@ -2187,15 +2469,15 @@ const styles = StyleSheet.create({
   tbLabel: { color: COLORS.muted, fontSize: 10, fontWeight: "600" },
   tbLabelOn: { color: COLORS.accent, fontWeight: "700" },
   morePop: { position: "absolute", right: 0, bottom: 6, width: 220 },
-  tbSeg: { flex: 2, flexDirection: "row", height: TOOLBAR_H, padding: 3, gap: 3, borderRadius: 12, backgroundColor: COLORS.card },
-  tbSegBtn: { flex: 1, borderRadius: 9, alignItems: "center", justifyContent: "center", gap: 2 },
+  clickPop: { position: "absolute", left: 0, bottom: 6, width: 220 },
+  clickPopHead: { color: COLORS.muted, fontSize: 11, fontWeight: "600", paddingHorizontal: 10, paddingTop: 4, paddingBottom: 6 },
+  tbSegLine: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2, minWidth: 0, maxWidth: "100%" },
+  tbSegText: { flexShrink: 1 },
+  tbSegChevron: { flexShrink: 0 },
+  tbSeg: { flex: 2.4, flexDirection: "row", height: TOOLBAR_H, padding: 3, gap: 3, borderRadius: 12, backgroundColor: COLORS.card },
+  tbSegBtn: { flex: 1, minWidth: 0, borderRadius: 9, alignItems: "center", justifyContent: "center", gap: 2 },
   tbSegOn: { backgroundColor: COLORS.fill },
   tbSegLabelOn: { color: "#ffffff", fontWeight: "700" },
-  mouseRow: { flexDirection: "row", gap: 4, padding: 3, marginHorizontal: 8, marginBottom: 6, height: MOUSE_ROW_H, borderRadius: 12, backgroundColor: COLORS.card },
-  mouseBtn: { flex: 1, borderRadius: 9, alignItems: "center", justifyContent: "center" },
-  mouseBtnOn: { backgroundColor: COLORS.fill },
-  mouseText: { color: COLORS.muted, fontSize: 13, fontWeight: "600" },
-  mouseTextOn: { color: "#ffffff", fontWeight: "800" },
   zoomPill: { position: "absolute", bottom: 10, flexDirection: "row", alignItems: "center", gap: 4, height: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: "rgba(22,22,24,0.9)", borderWidth: 1, borderColor: COLORS.line },
   // Below the fps/sound pill in the top-right corner.
   railPos: { top: 40, bottom: 8 },
@@ -2293,12 +2575,17 @@ const styles = StyleSheet.create({
   btnMid: { flex: 0, width: 52 },
   btnText: { color: COLORS.text, fontWeight: "700", fontSize: 14 },
   padCard: { flex: 1, flexDirection: "row", gap: 6, padding: 6, borderRadius: 14, backgroundColor: COLORS.card, borderWidth: StyleSheet.hairlineWidth, borderColor: "#3a3a3e" },
-  pad: { flex: 1, overflow: "hidden", justifyContent: "space-between", padding: 2 },
-  padText: { color: COLORS.muted, fontSize: 11, paddingLeft: 4 },
-  dragBtn: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 5, height: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: COLORS.chip },
-  dragBtnOn: { backgroundColor: COLORS.fill, borderWidth: 1, borderColor: COLORS.accent },
-  dragText: { color: COLORS.text, fontSize: 12, fontWeight: "700" },
-  dragTextOn: { color: "#ffffff" },
+  // under a finger (a quick tap too); "Ditahan" (btnHeld) takes over after HOLD_SHOW_MS. Fill only:
+  // a scale would skew the hit rects measurePadRects() reads when the last finger lifts.
+  btnPressed: { backgroundColor: "#48484d" },
+  btnHeld: { backgroundColor: "#fafafa" },
+  btnTextHeld: { color: "#18181b" },
+  btnTextMid: { fontWeight: "700", fontSize: 10 },
+  pad: { flex: 1, overflow: "hidden", alignItems: "center", justifyContent: "center", padding: 2 },
+  padText: { color: COLORS.muted, fontSize: 11, lineHeight: 16, textAlign: "center", paddingHorizontal: 8 },
+  padLabelWrap: { position: "absolute", top: 6, left: 0, right: 0, alignItems: "center" },
+  padLabel: { height: 30, borderRadius: 15, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: "#fafafa" },
+  padLabelText: { color: "#18181b", fontSize: 12, fontWeight: "700" },
   lagWrap: { position: "absolute", left: 8, right: 64, top: 36 },
   lagBelowWin: { top: 74 },
   winWrap: { position: "absolute", left: 8, right: 64, top: 34 },

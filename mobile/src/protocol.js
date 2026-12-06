@@ -164,6 +164,8 @@ export const msg = {
   move: (dx, dy) => ({ t: "move", dx, dy }),
   click: (btn, down = true, up = true) => ({ t: "click", btn, down, up }),
   scroll: (dx, dy) => ({ t: "scroll", dx, dy }),
+  // Pinch on the pad: Ctrl + wheel on the PC (dy in wheel units). Old agents ignore it.
+  zoom: (dy) => ({ t: "zoom", dy }),
   abs: (x, y, click) => (click ? { t: "abs", x, y, click } : { t: "abs", x, y }),
   drag: (phase, x, y, btn = "left") => ({ t: "drag", phase, x, y, btn }),
   key: (key, down, up) => {

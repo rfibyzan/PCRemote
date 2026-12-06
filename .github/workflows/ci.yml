@@ -137,6 +137,8 @@ jobs:
       - run: node src/updates_test.js
       - run: node --check src/updater.js
       - run: node src/keyplan_test.js
+      - run: node src/zoomplan_test.js
+      - run: node src/heldstate_test.js
       - run: node src/pointer_test.js
       - run: node src/unit_test.js
       - run: node src/devices_test.js
