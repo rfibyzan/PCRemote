@@ -1,0 +1,41 @@
+{
+ "name": "DESKTOP-7Q2K",
+ "code": "K7Q2 9XMD",
+ "codeRaw": "K7Q29XMD",
+ "ip": "",
+ "monitors": 1,
+ "version": "v1.6.10",
+ "checkText": "Versi v1.6.10 · sudah terbaru (dicek pukul 14.32)",
+ "restartSupported": true,
+ "lan": false,
+ "internet": false,
+ "now": 1796625000000,
+ "phones": [],
+ "recent": [
+  {
+   "id": "r1",
+   "name": "Pixel 7",
+   "model": "Pixel 7",
+   "os": "Android 14",
+   "app": "1.6.9",
+   "lastLink": "wifi",
+   "lastSeen": 1796617800000,
+   "blocked": false,
+   "lastIp": "192.168.1.40"
+  }
+ ],
+ "log": [],
+ "autostart": {
+  "available": true,
+  "on": false,
+  "reason": "",
+  "note": ""
+ },
+ "update": null,
+ "updateResult": null,
+ "qr": null,
+ "credit": {
+  "text": "PC Remote di GitHub",
+  "url": "https://github.com/rfibyzan/PCRemote"
+ }
+}

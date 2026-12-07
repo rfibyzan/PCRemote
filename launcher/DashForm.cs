@@ -1,5 +1,5 @@
 // Dashboard window with a custom title bar (DashboardWindow.cs puts the
-// WebView2 into Content).
+// native dashboard, NativeDash.cs, or the WebView2 into Content).
 //
 // The window keeps the normal resizable style (WS_THICKFRAME), so Windows
 // still gives it the shadow, Aero Snap (drag to an edge, Win+arrows, the
@@ -107,6 +107,12 @@ namespace PCRemote
             Controls.Add(Content);
             Controls.Add(line);
             Controls.Add(bar);
+        }
+
+        /// <summary>Scale of this window (DPI / 96), the factor Px uses. NativeDash takes it.</summary>
+        public float DpiScale
+        {
+            get { return scale; }
         }
 
         private int Px(int v)

@@ -51,6 +51,9 @@ import { createAudioManager } from "./audio.js";
 import { createDeviceStore, isLocalRequest, linkOf, sanitizeDevice } from "./devices.js";
 import { QUIT_PATH, RESTART_CODE, RESTART_PATH, quitAllowed, restartSupported, scheduleQuit } from "./quit.js";
 import { creditByline, PROJECT_URL } from "./credits.js";
+import { dashboardJson, qrMatrix } from "./dashjson.js";
+import { createIdleTrimmer } from "./memtrim.js";
+import { releaseCaptureWorker, tuneSharp } from "./monitors.js";
 import { createAutostartCache, helperBuildable, setAutostart } from "./autostart.js";
 import { createClipSync } from "./clipsync.js";
 import { createFileTransfer } from "./filexfer.js";
@@ -90,6 +93,17 @@ async function pairQrSvg() {
   }
 }
 
+const matrixCache = { text: "", matrix: null };
+
+function pairQrMatrix() {
+  const text = state.code ? pairUri() : "";
+  if (matrixCache.text !== text) {
+    matrixCache.text = text;
+    matrixCache.matrix = qrMatrix(QRCode, text);
+  }
+  return matrixCache.matrix;
+}
+
 function escapeHtml(v) {
   return String(v).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 }
@@ -114,6 +128,10 @@ const state = {
 };
 const devices = createDeviceStore();
 const autostart = createAutostartCache();
+tuneSharp(); // here, after every module (and its sharp instance) has loaded
+// After the last phone leaves: stop the capture worker and run a full GC.
+const idleTrim = createIdleTrimmer({ release: releaseCaptureWorker });
+idleTrim.idle(); // no phone yet at start
 
 const LINK_LABEL = { wifi: "Wi-Fi", internet: "Internet", usb: "USB" };
 
@@ -1492,6 +1510,27 @@ async function main() {
       res.end(JSON.stringify(apiState()));
       return;
     }
+    if (req.method === "GET" && url === "/api/dashboard") {
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(
+        JSON.stringify(
+          dashboardJson({
+            api: apiState(),
+            code: { display: displayCode(state.code), raw: state.code },
+            lan: state.lan,
+            monitors: publicMonitors(),
+            version: agentVersion(),
+            checkText: updateCheckText(),
+            update: state.update,
+            updateResult: state.updateResult,
+            now: Date.now(),
+            restartSupported: restartSupported(),
+            qr: pairQrMatrix(),
+          }),
+        ),
+      );
+      return;
+    }
     void pairQrSvg().then((svg) => {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(dashboard(svg));
@@ -1547,6 +1586,7 @@ async function main() {
           ws.device = dev;
           ws.since = Date.now();
           state.clients.add(ws);
+          idleTrim.busy();
           devices.seen(dev, { ip: ws.peer.ip, link: ws.peer.link });
           devices.log(`${dev.name} terhubung via ${LINK_LABEL[ws.peer.link]}${ws.peer.ip && ws.peer.link !== "internet" ? ` (${ws.peer.ip})` : ""}`, "ok");
           send(ws, helloPayload());
@@ -1592,6 +1632,7 @@ async function main() {
       // after any input still queued, so a late hold cannot outlive the release
       (ws.inputChain || Promise.resolve()).catch(() => {}).then(() => releaseHeld(ws));
       if (![...state.clients].some((c) => c.wantsCam)) stopWebcam();
+      if (state.clients.size === 0) idleTrim.idle();
     });
   });
 

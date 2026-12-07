@@ -6,6 +6,15 @@ import { captureGdi } from "./gdi.js";
 
 const require = createRequire(import.meta.url);
 const sharp = require("sharp");
+
+/** Frames are always new pixels, so libvips' operation cache never hits; and
+ * sharp's default of one thread per core keeps a large pool of per-thread
+ * buffers alive. Four threads still encode a frame in time. Call once after
+ * every module has loaded: each sharp instance resets the cache when loaded. */
+export function tuneSharp() {
+  sharp.cache(false);
+  sharp.concurrency(Math.min(4, sharp.concurrency()));
+}
 const screenshot = require("screenshot-desktop");
 
 const user32 = koffi.load("user32.dll");
@@ -246,8 +255,10 @@ let gdiWorker = null;
 let gdiWorkerOff = process.env.PCREMOTE_GDI_WORKER === "0";
 let gdiSeq = 0;
 const gdiWaits = new Map();
+const retiredWorkers = new WeakSet();
 
 function gdiWorkerDown(w, err) {
+  if (retiredWorkers.has(w)) return; // stopped on purpose (idle), not broken
   if (gdiWorker === w) gdiWorker = null;
   gdiWorkerOff = true;
   for (const p of gdiWaits.values()) {
@@ -280,6 +291,18 @@ function getGdiWorker() {
     gdiWorkerOff = true;
     return null;
   }
+}
+
+/** Stops the GDI worker while no phone is connected: its isolate and pixel
+ * buffers otherwise stay after the last viewer leaves. The next grab starts a
+ * fresh worker. Does nothing while a grab is in flight. */
+export function releaseCaptureWorker() {
+  const w = gdiWorker;
+  if (!w || gdiWaits.size) return false;
+  gdiWorker = null;
+  retiredWorkers.add(w);
+  w.terminate().catch(() => {});
+  return true;
 }
 
 /** 3x3 unsharp (identity + a * Laplacian) for text edges; sums to 1. */
