@@ -3,9 +3,11 @@ import {
   camFor,
   camForRect,
   camToNorm,
+  cursorHint,
   clampCam,
   expandRegion,
   fitCanvas,
+  miniCursor,
   monitorToView,
   normToCam,
   pinchCam,
@@ -137,6 +139,32 @@ ok(resolveCrop(null, sent).w === 1, "missing header = whole monitor");
   ok(v3.x <= 1e-6 && v3.w >= 0.5 - 1e-6, "portrait view: window width fits");
 }
 
+{
+  // Minimap dot: monitor-normalized cursor -> px inside the minimap.
+  const m = miniCursor(0.5, 0.25, 100, 60);
+  ok(m && near(m.x, 50) && near(m.y, 15), "minimap dot at cursor position");
+  ok(miniCursor(-1, -1, 100, 60) === null, "unknown cursor (-1) has no dot");
+  ok(miniCursor(1.2, 0.5, 100, 60) === null, "cursor on another monitor has no dot");
+  ok(miniCursor(0.5, 0.5, 0, 0) === null, "unmeasured minimap has no dot");
+  const e = miniCursor(1, 1, 100, 60);
+  ok(e && near(e.x, 100) && near(e.y, 60), "cursor at the far corner still shown");
+}
+
+{
+  // Edge arrow: cursor projected to view px; null while it is (nearly) in view.
+  ok(cursorHint(200, 100, 400, 200, 24, 11) === null, "cursor in view: no arrow");
+  ok(cursorHint(-8, 100, 400, 200, 24, 11) === null, "cursor within the ring margin: no arrow");
+  const r = cursorHint(900, 100, 400, 200, 24, 11);
+  ok(r && near(r.x, 376) && near(r.y, 100) && near(r.angle, 0), "cursor far right: arrow on right edge, pointing right");
+  const l = cursorHint(-500, 100, 400, 200, 24, 11);
+  ok(l && near(l.x, 24) && near(Math.abs(l.angle), 180), "cursor far left: arrow on left edge, pointing left");
+  const d = cursorHint(200, 1000, 400, 200, 24, 11);
+  ok(d && near(d.y, 176) && near(d.x, 200) && near(d.angle, 90), "cursor below: arrow on bottom edge, pointing down");
+  const c = cursorHint(1400, -400, 400, 200, 24, 11);
+  ok(c && c.x >= 24 - 1e-6 && c.x <= 376 + 1e-6 && c.y >= 24 - 1e-6 && c.y <= 176 + 1e-6, "diagonal: arrow stays inside the inset box");
+  ok(c && (near(c.x, 376) || near(c.y, 24)), "diagonal: arrow sits on the inset edge");
+  ok(c && c.angle < 0 && c.angle > -90, "diagonal up-right: angle between -90 and 0");
+}
 
 console.log(`${pass}/${pass + fail} passed`);
 if (fail) process.exit(1);

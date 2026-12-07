@@ -22,6 +22,7 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Reanimated, {
   cancelAnimation,
   runOnJS,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withDecay,
@@ -61,8 +62,10 @@ import {
   camForRect,
   camToNorm,
   clampCam,
+  cursorHint,
   fitCanvas,
   maxPan,
+  miniCursor,
   monitorToView,
   normToCam,
   pinchCam,
@@ -82,6 +85,10 @@ import { createPadTouchRouter } from "./padtouch";
 import { flingStep } from "./scrollmath";
 
 const RING = 22;
+// Edge arrow toward an off-view cursor while zoomed (tap = centre on it).
+const HINT = 32;
+const HINT_INSET = HINT / 2 + 6;
+const MINI_DOT = 8;
 const PAD_BTN_H = 48; // PAD Kiri / tengah / Kanan row (tablayout.test: rowHeight(1, [48]))
 const ZOOM_MS = 220;
 // While moving we ask for a roomy region so small pans need no new crop;
@@ -455,6 +462,9 @@ export default function ViewerPanel({ active = "" }) {
   const sharpRef = useRef(true);
   const edgeTimer = useRef(null);
   const miniRef = useRef({ w: 0, h: 0 });
+  // Minimap inner size (inside its 1 px border) for the cursor dot worklet.
+  const miniWS = useSharedValue(0);
+  const miniHS = useSharedValue(0);
   // CAMERA (UI thread). s = zoom (1 = Fit), tx/ty = view px. JS keeps a
   // mirror (camRef) for tap mapping, region requests, minimap and badge.
   const camS = useSharedValue(1);
@@ -475,6 +485,8 @@ export default function ViewerPanel({ active = "" }) {
   const lastFrameAt = useRef(0);
   const lastResendAt = useRef(0);
   const [cur, setCur] = useState(null);
+  // Cursor outside the zoomed view: the edge arrow is mounted (tappable).
+  const [cursorAway, setCursorAway] = useState(false);
   // {shape, local} from the PC agent ({t:"ptr"}); null on old agents.
   const [ptr, setPtr] = useState(null);
   const curRef = useRef(null);
@@ -1180,6 +1192,51 @@ export default function ViewerPanel({ active = "" }) {
     const vis = p.x >= -RING && p.x <= vw + RING && p.y >= -RING && p.y <= vh + RING;
     return { opacity: vis ? 1 : 0, transform: [{ translateX: p.x - RING / 2 }, { translateY: p.y - RING / 2 }] };
   });
+
+  // Edge arrow: where the off-view cursor is, null while it shows in view,
+  // the view is not zoomed, or the cursor is not on this monitor.
+  function hintNow() {
+    "worklet";
+    const vw = vwS.value;
+    const vh = vhS.value;
+    if (vw <= 0 || camS.value <= 1.02) return null;
+    if (!(curX.value >= 0 && curX.value <= 1 && curY.value >= 0 && curY.value <= 1)) return null;
+    const fit = fitCanvas(vw, vh, aspectS.value);
+    const p = monitorToView(curX.value, curY.value, { s: camS.value, tx: camX.value, ty: camY.value }, fit, vw, vh);
+    return cursorHint(p.x, p.y, vw, vh, HINT_INSET, RING / 2);
+  }
+
+  useAnimatedReaction(
+    () => hintNow() !== null,
+    (away, prev) => {
+      if (away !== prev) runOnJS(setCursorAway)(away);
+    },
+  );
+
+  const hintStyle = useAnimatedStyle(() => {
+    const h = hintNow();
+    if (!h) return { opacity: 0 };
+    return { opacity: 1, transform: [{ translateX: h.x - HINT / 2 }, { translateY: h.y - HINT / 2 }] };
+  });
+
+  const hintArrowStyle = useAnimatedStyle(() => {
+    const h = hintNow();
+    return { transform: [{ rotate: `${h ? h.angle : 0}deg` }] };
+  });
+
+  const miniDotStyle = useAnimatedStyle(() => {
+    const m = miniCursor(curX.value, curY.value, miniWS.value, miniHS.value);
+    if (!m) return { opacity: 0 };
+    return { opacity: 1, transform: [{ translateX: m.x - MINI_DOT / 2 }, { translateY: m.y - MINI_DOT / 2 }] };
+  });
+
+  // Tap on the edge arrow: same zoom, the PC cursor in the middle.
+  function goToCursor() {
+    const g = geom();
+    const c = curRef.current;
+    if (!g || !c) return;
+    animateCamTo(camFor(camRef.current.s, clamp01(c.x), clamp01(c.y), g.fit, g.vw, g.vh));
+  }
 
   function viewerLocal(e) {
     const t = e.nativeEvent.touches?.[0] || e.nativeEvent;
@@ -2089,6 +2146,8 @@ export default function ViewerPanel({ active = "" }) {
                     style={[styles.minimap, styles.miniCorner, { width: MINI_W, height: miniH }]}
                     onLayout={(e) => {
                       miniRef.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
+                      miniWS.value = Math.max(0, e.nativeEvent.layout.width - 2);
+                      miniHS.value = Math.max(0, e.nativeEvent.layout.height - 2);
                     }}
                     onTouchStart={(e) => onMiniTouch(e, false)}
                     onTouchMove={(e) => onMiniTouch(e, false)}
@@ -2109,7 +2168,19 @@ export default function ViewerPanel({ active = "" }) {
                         },
                       ]}
                     />
+                    <Reanimated.View pointerEvents="none" style={[styles.miniDot, miniDotStyle]} />
                   </Block>
+          )}
+          {camTools && zoomed && cursorAway && (
+            <Reanimated.View style={[styles.hintWrap, hintStyle]} pointerEvents="box-none">
+              <Block>
+                <Pressable onPress={goToCursor} style={styles.hintBtn} hitSlop={8} accessibilityLabel="Ke kursor PC">
+                  <Reanimated.View style={hintArrowStyle}>
+                    <MaterialCommunityIcons name="arrow-right" size={18} color={COLORS.text} />
+                  </Reanimated.View>
+                </Pressable>
+              </Block>
+            </Reanimated.View>
           )}
           {camTools && reticle && (
             <View style={[styles.lookBar, { bottom: rulerOn ? RULER_SPACE : pillOn ? 48 : 0 }]} pointerEvents="box-none">
@@ -2567,6 +2638,28 @@ const styles = StyleSheet.create({
   zoomBadge: { backgroundColor: "rgba(9,9,11,0.9)", borderRadius: 8, paddingVertical: 4, paddingHorizontal: 12 },
   zoomBadgeText: { color: COLORS.warn, fontWeight: "800", fontSize: 12 },
   minimap: { backgroundColor: "rgba(9,9,11,0.85)", borderRadius: 6, borderWidth: 1, borderColor: COLORS.line, overflow: "hidden" },
+  miniDot: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width: MINI_DOT,
+    height: MINI_DOT,
+    borderRadius: MINI_DOT / 2,
+    backgroundColor: COLORS.text,
+    borderWidth: 2,
+    borderColor: COLORS.bg,
+  },
+  hintWrap: { position: "absolute", left: 0, top: 0, width: HINT, height: HINT },
+  hintBtn: {
+    width: HINT,
+    height: HINT,
+    borderRadius: HINT / 2,
+    backgroundColor: "rgba(9,9,11,0.85)",
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   viewport: { position: "absolute", borderWidth: 2, borderColor: COLORS.text, backgroundColor: "rgba(250,250,250,0.18)" },
   thumbWrap: { position: "absolute", left: 6, right: 6, bottom: 6 },
   error: { color: COLORS.danger, paddingHorizontal: 8, textAlign: "center", fontSize: 12 },
