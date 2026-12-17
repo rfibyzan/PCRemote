@@ -15,13 +15,14 @@
  * BAR: scroll strip (scrollbar.js; natural direction by default, ⚙ toggle). The camera is shared across PAD/TYPE/WIN.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Image, Keyboard, Pressable, StyleSheet, Vibration, View } from "react-native";
+import { Alert, AppState, Image, Keyboard, Pressable, StyleSheet, Vibration, View } from "react-native";
 import Text from "./AppText";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Reanimated, {
   cancelAnimation,
   runOnJS,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withDecay,
@@ -38,12 +39,12 @@ import { StatusBar } from "expo-status-bar";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { COLORS, MonitorChips, ScreenView, getLastFullFrame } from "./components";
 import { applyOrientation } from "./orientation";
-import { MotionView, PressScale } from "./motion";
+import { MotionView, PressScale, useLatched } from "./motion";
 import VideoLayer from "./videoview";
 import { VideoToggle, isVideoActive } from "./video";
 import { ConnDot, LagBanner, StreamControls, StreamHealth, StreamStats, getSel, setSel, useMonitorSource, useSel } from "./controls";
 import { trackFrameBytes } from "./cursor";
-import { BAR_W, BarScroll, ScrollSettings, sendSwipeScroll } from "./scrollbar";
+import { EdgeRail, ScrollSettings, sendSwipeScroll } from "./scrollbar";
 import { msg } from "./protocol";
 import { pointerIcon } from "./pointer";
 import { addListener, getStatus, send } from "./connection";
@@ -61,8 +62,10 @@ import {
   camForRect,
   camToNorm,
   clampCam,
+  cursorHint,
   fitCanvas,
   maxPan,
+  miniCursor,
   monitorToView,
   normToCam,
   pinchCam,
@@ -76,8 +79,16 @@ import {
 } from "./camera";
 import { caretTarget, followCam, shouldRezoom, textPxFromZoom, zoomForText } from "./caretmath";
 import { setCaretTextPx, useCaretPref } from "./caretpref";
+import GestureGuide, { markGuideShown, shouldAutoShowGuide } from "./gestureguide";
+import { createPadGesture } from "./padgesture";
+import { createPadTouchRouter } from "./padtouch";
+import { flingStep } from "./scrollmath";
 
 const RING = 22;
+// Edge arrow toward an off-view cursor while zoomed (tap = centre on it).
+const HINT = 32;
+const HINT_INSET = HINT / 2 + 6;
+const MINI_DOT = 8;
 const PAD_BTN_H = 48; // PAD Kiri / tengah / Kanan row (tablayout.test: rowHeight(1, [48]))
 const ZOOM_MS = 220;
 // While moving we ask for a roomy region so small pans need no new crop;
@@ -115,10 +126,11 @@ function clamp01(v) {
   return Math.max(0, Math.min(1, Number(v) || 0));
 }
 
-const CLICK_BTNS = [
-  { id: "left", label: "L" },
-  { id: "right", label: "R" },
-  { id: "middle", label: "M" },
+// Klik mode: the mouse button a tap clicks (chosen in the Klik toolbar popover).
+const MOUSE_BTNS = [
+  { id: "left", label: "Kiri" },
+  { id: "right", label: "Kanan" },
+  { id: "middle", label: "Tengah" },
 ];
 
 // Socket-global last-sent crop (shared by all panels + GAME Fit/restore).
@@ -168,31 +180,44 @@ export function Block({ children, ...props }) {
 // Toolbar under the viewer (v2): a few equal-width icon + label buttons,
 // no sideways scroll. Rarely used tools (Mode, Bar, Bidik, Lipat) live in
 // the "Lainnya" popover (MoreMenu) so every label can be a plain word.
+// One target = one action: no button inside a button, no long-press extras.
+// An item with `segment` renders as a two-slot segmented control.
 function Toolbar({ items }) {
   return (
     <Reanimated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(120)} style={styles.toolbar}>
-      {items.filter(Boolean).map((it) => (
-        <PressScale
-          key={it.id}
-          onPress={it.onPress}
-          onLongPress={it.onMenu}
-          delayLongPress={350}
-          hitSlop={2}
-          accessibilityLabel={it.label}
-          style={({ pressed }) => [styles.tbBtn, it.on && styles.tbBtnOn, pressed && styles.tbBtnPressed]}
-        >
-          <View style={styles.tbIconRow}>
-            <MaterialCommunityIcons name={it.icon} size={18} color={it.on ? COLORS.accent : COLORS.text} />
-            {!!it.onMenu && (
-              // Small ▾ = its own menu (e.g. Klik: L / R / M).
-              <Pressable onPress={it.onMenu} hitSlop={10} accessibilityLabel={`${it.label}: pilihan`}>
-                <MaterialCommunityIcons name="menu-down" size={16} color={COLORS.muted} />
-              </Pressable>
-            )}
+      {items.filter(Boolean).map((it) =>
+        it.segment ? (
+          <View key={it.id} style={styles.tbSeg} accessibilityRole="radiogroup">
+            {it.segment.map((sg) => (
+              <PressScale
+                key={sg.id}
+                onPress={sg.onPress}
+                accessibilityLabel={sg.label}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: sg.on }}
+                accessibilityHint={sg.hint}
+                style={({ pressed }) => [styles.tbSegBtn, sg.flex && { flex: sg.flex }, sg.on && styles.tbSegOn, pressed && styles.tbBtnPressed]}
+              >
+                <MaterialCommunityIcons name={sg.icon} size={18} color={sg.on ? COLORS.text : COLORS.muted} />
+                <View style={styles.tbSegLine}>
+                  <Text style={[styles.tbLabel, styles.tbSegText, sg.on && styles.tbSegLabelOn]} numberOfLines={1}>{sg.label}</Text>
+                  {sg.chevron && <MaterialCommunityIcons name="chevron-down" size={12} color={sg.on ? COLORS.text : COLORS.muted} style={styles.tbSegChevron} />}
+                </View>
+              </PressScale>
+            ))}
           </View>
-          <Text style={[styles.tbLabel, it.on && styles.tbLabelOn]} numberOfLines={1}>{it.label}</Text>
-        </PressScale>
-      ))}
+        ) : (
+          <PressScale
+            key={it.id}
+            onPress={it.onPress}
+            accessibilityLabel={it.label}
+            style={({ pressed }) => [styles.tbBtn, it.on && styles.tbBtnOn, pressed && styles.tbBtnPressed]}
+          >
+            <MaterialCommunityIcons name={it.icon} size={18} color={COLORS.text} />
+            <Text style={[styles.tbLabel, it.on && styles.tbLabelOn]} numberOfLines={1}>{it.label}</Text>
+          </PressScale>
+        ),
+      )}
     </Reanimated.View>
   );
 }
@@ -211,7 +236,7 @@ function MoreMenu({ items, onClose }) {
           style={({ pressed }) => [styles.moreItem, it.on && styles.moreItemOn, pressed && styles.tbBtnPressed]}
           accessibilityLabel={it.label}
         >
-          <MaterialCommunityIcons name={it.icon} size={18} color={it.on ? COLORS.accent : COLORS.text} />
+          <MaterialCommunityIcons name={it.icon} size={18} color={COLORS.text} />
           <Text style={[styles.moreText, it.on && styles.tbLabelOn]}>{it.label}</Text>
           {!!it.note && <Text style={styles.moreNote}>{it.note}</Text>}
         </Pressable>
@@ -240,6 +265,34 @@ function takeHint() {
   return true;
 }
 
+// The pad's 3-line gesture hint: shown until PAD_HINT_SHOWS pad gestures
+// have finished (count kept on the phone).
+const STORE_PAD_HINT = "pcremote.padhint";
+const PAD_HINT_SHOWS = 10;
+const padHintCount = { n: 0, loaded: false };
+const padHintLoad = SecureStore.getItemAsync(STORE_PAD_HINT)
+  .then((v) => {
+    padHintCount.n = Number(v) || 0;
+    padHintCount.loaded = true;
+  })
+  .catch(() => {
+    padHintCount.loaded = true;
+  });
+const PAD_HINT = "1 jari = gerak · 2 jari = scroll · cubit = zoom\nTap = klik · tap 2 jari = klik kanan · 3 jari = pindah app\nTahan Klik kiri sambil geser = seret";
+const HOLD_SHOW_MS = 250; // a Klik button held this long shows "Ditahan"
+const PAD_LABEL_HIDE_MS = 600;
+// An agent from before pinch zoom ignores "zoom" messages (they are still
+// sent, harmless): the pinch label says the PC needs updating instead.
+const PAD_ZOOM_OLD_AGENT = "Perlu agent PC baru";
+function agentZooms() {
+  const features = getStatus().hello?.features;
+  return Array.isArray(features) && features.includes("zoom");
+}
+const A11Y_ACTIVATE = [{ name: "activate" }];
+// The gesture guide opens by itself the first time the pad is shown: checked
+// once per app run.
+let guideChecked = false;
+
 function monitorLabel(current) {
   if (String(current) === "all") return "Semua";
   if (String(current) === "cam") return "Kamera";
@@ -262,7 +315,6 @@ export default function ViewerPanel({ active = "" }) {
   // Shared across PAD/TYPE/WIN tabs: mode, source, click button and crop.
   const shared = useSel(VIEWER_SEL_KEYS);
   const snd = useAudio();
-  const bar = shared.bar;
   // Lipat: hide the tab's control area so the stream gets that height too.
   const fold = !!shared.fold;
   // TYPE live typing: the phone keyboard is up, so toolbar + control area
@@ -304,6 +356,38 @@ export default function ViewerPanel({ active = "" }) {
   const cropRef = useMemo(() => ({ get current() { return getSel().crop; } }), []);
   const clickBtnRef = useRef(clickBtn);
   clickBtnRef.current = clickBtn;
+  // Touchpad gesture engine (padgesture.js), one per viewer.
+  const padEngine = useRef(createPadGesture({ clickBtn: () => clickBtnRef.current || "left" }));
+  const padPollTimer = useRef(null); // fires the engine's held-back tap click
+  const padFling = useRef(null); // 2-finger pan glide interval
+  const padEngineDown = useRef(null); // button pressed by the engine's tap-and-drag
+  const padAltHeld = useRef(false); // the engine's 3-finger swipe holds Alt on the PC
+  const padRouter = useRef(createPadTouchRouter()); // which touch is the pad's, which a Klik button's
+  const padRects = useRef({ pad: null, left: null, middle: null, right: null }); // page coords
+  // Stable ref callbacks (a new one per render would detach/attach every render).
+  const padEls = useRef({ pad: null, left: null, middle: null, right: null });
+  const [padElRef] = useState(() => {
+    const at = (k) => (el) => {
+      padEls.current[k] = el;
+      if (!el) padRects.current[k] = null; // hidden: no touch can start on it
+    };
+    return { pad: at("pad"), left: at("left"), middle: at("middle"), right: at("right") };
+  });
+  // What was held when the socket closed; released again on the next hello.
+  const heldAtDrop = useRef(null);
+  const [padLabel, setPadLabel] = useState(null);
+  const padLabelTimer = useRef(null);
+  const padLabelText = useLatched(padLabel);
+  const [padHint, setPadHint] = useState(() => padHintCount.loaded && padHintCount.n < PAD_HINT_SHOWS);
+  useEffect(() => {
+    let live = true;
+    padHintLoad.then(() => {
+      if (live) setPadHint(padHintCount.n < PAD_HINT_SHOWS);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   // Optional WIN-only hook: release held Alt-Tab when the viewer is tapped.
   const onTapRef = useRef(onTap);
   onTapRef.current = onTap;
@@ -324,7 +408,11 @@ export default function ViewerPanel({ active = "" }) {
   }
   const cropTimer = useRef(null);
   const lastRef = useRef(null);
+  // Klik button held down (its mouse button is down on the PC), or false.
   const dragRef = useRef(false);
+  const [pressedBtn, setPressedBtn] = useState(null); // Klik button under a finger: pressed look at once
+  const [heldBtn, setHeldBtn] = useState(null); // shown as "Ditahan" after HOLD_SHOW_MS
+  const holdTimer = useRef(null);
   const vTouch = useRef(null);
   // Last completed tap (for double/triple-tap word/line select).
   const tapRef = useRef({ t: 0, x: 0, y: 0 });
@@ -336,28 +424,47 @@ export default function ViewerPanel({ active = "" }) {
   const [reticle, setReticle] = useState(false);
   const [full, setFull] = useState(false);
   // v2 chrome: monitor picker / Lainnya popovers, zoom slider shown on demand
-  // (Zoom button or while zoomed), PAD Drag toggle (latched mouse button).
+  // (Zoom button or while zoomed).
   const [monOpen, setMonOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  useEffect(() => {
+    if (!touchpad || guideChecked) return;
+    guideChecked = true;
+    shouldAutoShowGuide().then((show) => {
+      if (!show) return;
+      markGuideShown();
+      setGuideOpen(true);
+    });
+  }, [touchpad]);
+  const [clickMenuOpen, setClickMenuOpen] = useState(false);
+  // Mode can also change from outside the toolbar; never keep the popover armed in Lihat.
+  useEffect(() => {
+    if (looking) setClickMenuOpen(false);
+  }, [looking]);
+  // Hidden by the keyboard bar: drop menus so no invisible backdrop stays.
+  useEffect(() => {
+    if (typing) {
+      setClickMenuOpen(false);
+      setMoreOpen(false);
+    }
+  }, [typing]);
   const [zoomOpen, setZoomOpen] = useState(false);
-  const [dragOn, setDragOn] = useState(false);
-  const [clickOpen, setClickOpen] = useState(false); // Klik ▾: L / R / M menu
-  // Ruler opened from the Zoom button hides again after 3 s untouched
-  // (it stays while zoomed in, so the zoom level is always readable).
+  // The ruler (from the Zoom button or the zoom pill) hides again after 3 s
+  // untouched; while zoomed in, the level stays readable on the small pill.
   useEffect(() => {
     if (!zoomOpen || sliderHot) return undefined;
     const t = setTimeout(() => setZoomOpen(false), 3000);
     return () => clearTimeout(t);
   }, [zoomOpen, sliderHot]);
-  // Touchpad tap detection: max fingers, travel and start time of a touch.
-  const padTap = useRef(null);
-  // A touch that began on the Drag button: no pointer move, no tap-click.
-  const padSkip = useRef(false);
   // Newest frame matches the region asked for (sharp) or not yet (loading).
   const [sharp, setSharp] = useState(true);
   const sharpRef = useRef(true);
   const edgeTimer = useRef(null);
   const miniRef = useRef({ w: 0, h: 0 });
+  // Minimap inner size (inside its 1 px border) for the cursor dot worklet.
+  const miniWS = useSharedValue(0);
+  const miniHS = useSharedValue(0);
   // CAMERA (UI thread). s = zoom (1 = Fit), tx/ty = view px. JS keeps a
   // mirror (camRef) for tap mapping, region requests, minimap and badge.
   const camS = useSharedValue(1);
@@ -378,6 +485,8 @@ export default function ViewerPanel({ active = "" }) {
   const lastFrameAt = useRef(0);
   const lastResendAt = useRef(0);
   const [cur, setCur] = useState(null);
+  // Cursor outside the zoomed view: the edge arrow is mounted (tappable).
+  const [cursorAway, setCursorAway] = useState(false);
   // {shape, local} from the PC agent ({t:"ptr"}); null on old agents.
   const [ptr, setPtr] = useState(null);
   const curRef = useRef(null);
@@ -409,7 +518,9 @@ export default function ViewerPanel({ active = "" }) {
   // Also release any held mouse button so the PC never stays stuck DOWN.
   useEffect(() => {
     return () => {
-      releaseHoldSilent();
+      cancelPad();
+      if (padLabelTimer.current) clearTimeout(padLabelTimer.current);
+      padLabelTimer.current = null;
       try {
         deactivateKeepAwake().catch(() => {});
       } catch {
@@ -424,6 +535,8 @@ export default function ViewerPanel({ active = "" }) {
       cropTimer.current = tickTimer.current = null;
       vTouch.current = null;
     };
+    // cancelPad only touches refs and state setters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Held-button safety: socket close / new hello / click-button switch must
@@ -493,22 +606,57 @@ export default function ViewerPanel({ active = "" }) {
     stopEdgePan();
     setFull(false);
     setStreamOpen(false);
-    if (dragRef.current) releaseHoldSilent();
+    cancelPad();
     // the helpers only touch refs and module state
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
   const prevClickBtn = useRef(clickBtn);
   useEffect(() => {
-    if (prevClickBtn.current !== clickBtn && dragRef.current) releaseHoldSilent();
+    if (prevClickBtn.current !== clickBtn) cancelPad();
     prevClickBtn.current = clickBtn;
+    // cancelPad only touches refs and state setters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clickBtn]);
   useEffect(() => {
     return addListener((event) => {
-      if (event.t === "close" || event.t === "hello") {
-        releaseHoldSilent();
+      if (event.t === "close") {
+        // Messages are dropped while disconnected, so the releases cancelPad
+        // sends never arrive: remember what was down and release it on hello.
+        const btns = [padEngineDown.current, dragRef.current].filter(Boolean);
+        const prev = heldAtDrop.current;
+        if (btns.length || padAltHeld.current || prev) {
+          heldAtDrop.current = {
+            btns: [...new Set([...(prev?.btns || []), ...btns])],
+            alt: Boolean(prev?.alt || padAltHeld.current),
+          };
+        }
+        cancelPad();
         vTouch.current = null;
+      } else if (event.t === "hello") {
+        cancelPad();
+        vTouch.current = null;
+        const held = heldAtDrop.current;
+        heldAtDrop.current = null;
+        if (held) {
+          let sent = true;
+          for (const b of held.btns) sent = send(msg.click(b, false, true)) && sent;
+          if (held.alt) sent = send(msg.combo(["alt", "shift"], false, true)) && sent;
+          if (!sent) heldAtDrop.current = held; // still offline: try again on the next hello
+        }
       }
     });
+    // cancelPad only touches refs and state setters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // App sent to the background (home, recents, a call): let go of the pad so
+  // no Alt or mouse button stays down on the PC.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s !== "active") cancelPad();
+    });
+    return () => sub.remove();
+    // cancelPad only touches refs and state setters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Cross-tab resync: the camera is shared (resolution-independent) across
@@ -579,6 +727,7 @@ export default function ViewerPanel({ active = "" }) {
           // best-effort
         }
         vTouch.current = null;
+        cancelPad();
         stopEdgePan();
         setFull(false);
         if (cropTimer.current) {
@@ -1044,6 +1193,51 @@ export default function ViewerPanel({ active = "" }) {
     return { opacity: vis ? 1 : 0, transform: [{ translateX: p.x - RING / 2 }, { translateY: p.y - RING / 2 }] };
   });
 
+  // Edge arrow: where the off-view cursor is, null while it shows in view,
+  // the view is not zoomed, or the cursor is not on this monitor.
+  function hintNow() {
+    "worklet";
+    const vw = vwS.value;
+    const vh = vhS.value;
+    if (vw <= 0 || camS.value <= 1.02) return null;
+    if (!(curX.value >= 0 && curX.value <= 1 && curY.value >= 0 && curY.value <= 1)) return null;
+    const fit = fitCanvas(vw, vh, aspectS.value);
+    const p = monitorToView(curX.value, curY.value, { s: camS.value, tx: camX.value, ty: camY.value }, fit, vw, vh);
+    return cursorHint(p.x, p.y, vw, vh, HINT_INSET, RING / 2);
+  }
+
+  useAnimatedReaction(
+    () => hintNow() !== null,
+    (away, prev) => {
+      if (away !== prev) runOnJS(setCursorAway)(away);
+    },
+  );
+
+  const hintStyle = useAnimatedStyle(() => {
+    const h = hintNow();
+    if (!h) return { opacity: 0 };
+    return { opacity: 1, transform: [{ translateX: h.x - HINT / 2 }, { translateY: h.y - HINT / 2 }] };
+  });
+
+  const hintArrowStyle = useAnimatedStyle(() => {
+    const h = hintNow();
+    return { transform: [{ rotate: `${h ? h.angle : 0}deg` }] };
+  });
+
+  const miniDotStyle = useAnimatedStyle(() => {
+    const m = miniCursor(curX.value, curY.value, miniWS.value, miniHS.value);
+    if (!m) return { opacity: 0 };
+    return { opacity: 1, transform: [{ translateX: m.x - MINI_DOT / 2 }, { translateY: m.y - MINI_DOT / 2 }] };
+  });
+
+  // Tap on the edge arrow: same zoom, the PC cursor in the middle.
+  function goToCursor() {
+    const g = geom();
+    const c = curRef.current;
+    if (!g || !c) return;
+    animateCamTo(camFor(camRef.current.s, clamp01(c.x), clamp01(c.y), g.fit, g.vw, g.vh));
+  }
+
   function viewerLocal(e) {
     const t = e.nativeEvent.touches?.[0] || e.nativeEvent;
     if (typeof t.locationX === "number") return { x: t.locationX, y: t.locationY };
@@ -1339,98 +1533,220 @@ export default function ViewerPanel({ active = "" }) {
     }
   }
 
-  function onTouchStart(e) {
-    const touches = e.nativeEvent.touches;
-    const t = touches[0];
-    if (padSkip.current) {
-      padTap.current = null;
-      lastRef.current = null;
-      return;
+  // ---- PAD control area: Klik buttons + touchpad ----
+  // Android sends every pointer of a gesture to the view the first finger hit,
+  // so the Klik row and the pad share one set of raw touch handlers on their
+  // common parent (styles.controls). padtouch.js gives each touch to whatever
+  // its start point hit: the pad (gesture engine) or a Klik button. Rects are
+  // in page coordinates (View.measure pageX/pageY), like touch pageX/pageY.
+  const evTouches = (list) => Array.from(list || [], (t) => ({ id: t.identifier, x: t.pageX, y: t.pageY }));
+
+  function measurePadRects() {
+    for (const k of Object.keys(padEls.current)) {
+      const el = padEls.current[k];
+      if (!el) {
+        padRects.current[k] = null;
+        continue;
+      }
+      try {
+        el.measure((x, y, w, h, px, py) => {
+          if ([w, h, px, py].every(Number.isFinite)) padRects.current[k] = { x: px, y: py, w, h };
+        });
+      } catch {
+        // keep the last rect
+      }
     }
-    lastRef.current = { x: t.pageX, y: t.pageY };
-    const p = padTap.current;
-    if (!p || touches.length === 1) padTap.current = { at: Date.now(), fingers: touches.length, travel: 0 };
-    else p.fingers = Math.max(p.fingers, touches.length);
   }
 
-  function onTouchMove(e) {
-    const touches = e.nativeEvent.touches;
-    const t = touches[0];
-    if (padSkip.current || !t) return;
-    const last = lastRef.current;
-    if (!last) {
-      lastRef.current = { x: t.pageX, y: t.pageY };
+  function stopPadFling() {
+    if (padFling.current) {
+      clearInterval(padFling.current);
+      padFling.current = null;
+    }
+  }
+
+  function startPadFling(vx, vy) {
+    stopPadFling();
+    let v = { x: vx, y: vy };
+    padFling.current = setInterval(() => {
+      sendSwipeScroll(v.x * 16, v.y * 16);
+      v = { x: flingStep(v.x), y: flingStep(v.y) };
+      if (!v.x && !v.y) stopPadFling();
+    }, 16);
+  }
+
+  function showPadLabel(text) {
+    if (padLabelTimer.current) clearTimeout(padLabelTimer.current);
+    padLabelTimer.current = null;
+    if (text != null) {
+      setPadLabel(text);
       return;
     }
-    const dx = (t.pageX - last.x) * 1.5;
-    const dy = (t.pageY - last.y) * 1.5;
-    lastRef.current = { x: t.pageX, y: t.pageY };
-    if (padTap.current) {
-      padTap.current.fingers = Math.max(padTap.current.fingers, touches.length);
-      padTap.current.travel += Math.abs(dx) + Math.abs(dy);
-    }
-    if (touches.length === 2) {
+    padLabelTimer.current = setTimeout(() => {
+      padLabelTimer.current = null;
+      setPadLabel(null);
+    }, PAD_LABEL_HIDE_MS);
+  }
+
+  function padDispatch(actions) {
+    for (const a of actions) {
+      if (a.type === "move") send(msg.move(a.dx, a.dy));
       // Direction/speed follow the ⚙ scroll setting (natural by default).
-      sendSwipeScroll(dx, dy);
-      return;
+      else if (a.type === "scroll") sendSwipeScroll(a.dx, a.dy);
+      else if (a.type === "zoom") send(msg.zoom(a.dy));
+      else if (a.type === "fling") startPadFling(a.vx, a.vy);
+      else if (a.type === "combo") {
+        if (a.hold) padAltHeld.current = true;
+        else if (a.release && a.keys.includes("alt")) padAltHeld.current = false;
+        send(msg.combo(a.keys, a.hold, a.release));
+      }
+      else if (a.type === "label") showPadLabel(a.zoom && !agentZooms() ? PAD_ZOOM_OLD_AGENT : a.text);
+      // A held Klik button owns the mouse: pad taps must not click through
+      // (a click would release it), and a tap-and-drag stays out of its way.
+      else if (a.type === "click") {
+        if (!dragRef.current) send(msg.click(a.btn, true, true));
+      } else if (a.type === "down") {
+        if (!dragRef.current) {
+          padEngineDown.current = a.btn;
+          send(msg.click(a.btn, true, false));
+        }
+      } else if (a.type === "up") {
+        if (padEngineDown.current === a.btn) {
+          padEngineDown.current = null;
+          send(msg.click(a.btn, false, true));
+        }
+      }
     }
-    send(msg.move(dx, dy));
-  }
-
-  function onTouchEnd(e) {
-    lastRef.current = null;
-    // Touchpad taps (laptop style): short touch that barely moved.
-    // 1 finger = click, 2 fingers = right click. Waits for the last finger.
-    if ((e?.nativeEvent?.touches?.length || 0) > 0) return;
-    if (padSkip.current) {
-      padSkip.current = false;
-      padTap.current = null;
-      return;
-    }
-    const p = padTap.current;
-    padTap.current = null;
-    if (!p || Date.now() - p.at > 250 || p.travel > 12) return;
-    if (dragRef.current) return; // Drag latched: taps must not click through
-    if (p.fingers === 2) send(msg.click("right", true, true));
-    else if (p.fingers === 1) send(msg.click("left", true, true));
-  }
-
-  function onPadCancel() {
-    lastRef.current = null;
-    padTap.current = null;
-    padSkip.current = false;
-  }
-
-  function toggleDrag() {
-    if (dragRef.current) {
-      releaseLeft();
-      setDragOn(false);
-    } else {
-      holdLeft();
-      setDragOn(true);
+    // The engine holds a 1-finger tap's click back for a possible double tap /
+    // tap-and-drag: one timer fires it when due.
+    if (padPollTimer.current) clearTimeout(padPollTimer.current);
+    padPollTimer.current = null;
+    const due = padEngine.current.due();
+    if (due != null) {
+      padPollTimer.current = setTimeout(() => {
+        padPollTimer.current = null;
+        padDispatch(padEngine.current.poll(Date.now()));
+      }, Math.max(0, due - Date.now()));
     }
   }
 
-  function holdLeft() {
-    // Hold follows the selected Click button (L/R/M) so right-hold drags work.
-    const btn = clickBtnRef.current || "left";
+  function onCtlTouchStart(e) {
+    const ne = e?.nativeEvent || {};
+    const all = evTouches(ne.touches);
+    const changed = evTouches(ne.changedTouches || ne.touches).map((t) => t.id);
+    const r = padRouter.current.start(all, changed, padRects.current);
+    const now = Date.now();
+    for (const b of r.release) liftBtn(b);
+    if (r.padLifted) padEnd(r.pad, now);
+    for (const b of r.press) pressBtn(b);
+    if (r.padStart) {
+      stopPadFling(); // a pad touch stops the glide
+      padDispatch(padEngine.current.start(r.pad, now));
+    }
+  }
+
+  function onCtlTouchMove(e) {
+    const pad = padRouter.current.move(evTouches(e?.nativeEvent?.touches));
+    if (pad.length) padDispatch(padEngine.current.move(pad, Date.now()));
+  }
+
+  function onCtlTouchEnd(e) {
+    const r = padRouter.current.end(evTouches(e?.nativeEvent?.touches));
+    for (const b of r.release) liftBtn(b);
+    if (r.padLifted) padEnd(r.pad, Date.now());
+    if (!e?.nativeEvent?.touches?.length) measurePadRects(); // fresh rects for the next touch
+  }
+
+  function padEnd(still, now) {
+    padDispatch(padEngine.current.end(still, now));
+    if (still.length) return;
+    // A tap made while a Klik button is held never clicks (it would release
+    // the button): drop the engine's held-back tap now. due() is set only
+    // when no pad gesture is live, so cancel() just clears that tap.
+    if (dragRef.current && padEngine.current.due() != null) padDispatch(padEngine.current.cancel());
+    notePadGesture();
+  }
+
+  /** Abort the pad gesture and release anything held (engine drag / Alt, Klik button). */
+  function cancelPad() {
+    padRouter.current.cancel();
+    stopPadFling();
+    padDispatch(padEngine.current.cancel());
+    releaseHoldSilent();
+  }
+
+  function notePadGesture() {
+    if (!padHintCount.loaded || padHintCount.n >= PAD_HINT_SHOWS) return;
+    padHintCount.n += 1;
+    SecureStore.setItemAsync(STORE_PAD_HINT, String(padHintCount.n)).catch(() => {});
+    if (padHintCount.n >= PAD_HINT_SHOWS) setPadHint(false);
+  }
+
+  // Klik kiri / tengah / kanan work like a laptop's physical touchpad
+  // buttons: press = mouse button down on the PC, lift = up. A quick tap is
+  // a normal click; held, another finger on the pad drags.
+  function pressBtn(btn) {
+    // The pad's tap-and-drag already holds this button: nothing to add.
+    if (padEngineDown.current === btn) return;
+    // A pad tap made before this press still clicks, now, before the button
+    // goes down (poll(Infinity) = "it is due").
+    if (padEngine.current.due() != null) padDispatch(padEngine.current.poll(Number.POSITIVE_INFINITY));
+    if (dragRef.current) releaseHoldSilent();
     dragRef.current = btn;
+    setPressedBtn(btn);
     send(msg.click(btn, true, false));
+    holdTimer.current = setTimeout(() => {
+      holdTimer.current = null;
+      if (dragRef.current === btn) setHeldBtn(btn);
+    }, HOLD_SHOW_MS);
   }
 
-  function releaseLeft() {
-    const btn = dragRef.current || clickBtnRef.current || "left";
-    if (dragRef.current) {
-      dragRef.current = false;
-      send(msg.click(btn, false, true));
-    }
+  function liftBtn(btn) {
+    if (dragRef.current !== btn) return; // already released (blur, reconnect, ...) or never pressed
+    releaseHoldSilent();
+  }
+
+  /** A Klik button: a plain View driven by the control-area touch router
+   * (onCtlTouch*). TalkBack/VoiceOver "activate" sends a full click. */
+  function klikBtn(btn, a11y, label) {
+    const held = heldBtn === btn;
+    const pressed = pressedBtn === btn;
+    return (
+      <View
+        ref={padElRef[btn]}
+        collapsable={false}
+        onLayout={measurePadRects}
+        style={[styles.btn, btn === "middle" && styles.btnMid, pressed && styles.btnPressed, held && styles.btnHeld]}
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={a11y}
+        accessibilityActions={A11Y_ACTIVATE}
+        onAccessibilityAction={(e) => {
+          if (e.nativeEvent.actionName === "activate") send(msg.click(btn, true, true));
+        }}
+      >
+        {held ? (
+          <Text style={[label ? styles.btnText : styles.btnTextMid, styles.btnTextHeld]} numberOfLines={1}>
+            Ditahan
+          </Text>
+        ) : label ? (
+          <Text style={styles.btnText}>{label}</Text>
+        ) : (
+          <MaterialCommunityIcons name="mouse" size={20} color={COLORS.muted} />
+        )}
+      </View>
+    );
   }
 
   function releaseHoldSilent() {
     // Best-effort UP so the PC never thinks a button is stuck DOWN after
-    // tab blur / unmount / reconnect / click-button switch.
+    // tab blur / unmount / reconnect / click-button switch. Releases a held
+    // Klik button; the pad's tap-and-drag is released by the engine's cancel().
     const btn = dragRef.current;
-    setDragOn(false);
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+    setHeldBtn(null);
+    setPressedBtn(null);
     if (btn) {
       dragRef.current = false;
       try {
@@ -1670,7 +1986,11 @@ export default function ViewerPanel({ active = "" }) {
   });
   const zoomed = effZoom > 1.02;
   const camTools = current !== "cam";
-  const rulerOn = camTools && (zoomOpen || zoomed || sliderHot);
+  const rulerOn = camTools && (zoomOpen || sliderHot);
+  // Zoomed with the ruler folded: a small pill on the bottom side away from
+  // what is being looked at (looking at the right half -> pill on the left).
+  const pillOn = camTools && zoomed && !rulerOn;
+  const pillLeft = vis.x + vis.w / 2 > 0.5;
   // Jendela opens in the control area under the viewer, not over the stream.
   const thumbsOn = thumbs && current !== "cam";
   const winStream = useWindowStream({
@@ -1692,7 +2012,7 @@ export default function ViewerPanel({ active = "" }) {
   const MINI_W = full ? 120 : 104;
   const miniH = Math.round(Math.max(36, Math.min(90, MINI_W / miniAspect)));
   // Top-left banners (window bar, slow link) start right of the minimap.
-  const topLeft = (bar ? BAR_W + 4 : 8) + (camTools && zoomed ? MINI_W + 6 : 0);
+  const topLeft = 8 + (camTools && zoomed ? MINI_W + 6 : 0);
   const thumb = zoomed ? getLastFullFrame(current) : null;
 
   return (
@@ -1709,6 +2029,7 @@ export default function ViewerPanel({ active = "" }) {
           <Pressable
             onPress={() => {
               setMoreOpen(false);
+              setClickMenuOpen(false);
               setMonOpen((v) => !v);
             }}
             hitSlop={6}
@@ -1772,7 +2093,7 @@ export default function ViewerPanel({ active = "" }) {
               style={[styles.ring, ptr?.local && styles.ringLocal, ptr?.shape === "none" && styles.ringHidden, ringStyle]}
             >
               {!!pointerIcon(ptr?.shape) && (
-                <MaterialCommunityIcons name={pointerIcon(ptr?.shape)} size={14} color="#ffffff" style={styles.ringIcon} />
+                <MaterialCommunityIcons name={pointerIcon(ptr?.shape)} size={14} color={COLORS.text} style={styles.ringIcon} />
               )}
             </Reanimated.View>
           )}
@@ -1780,8 +2101,18 @@ export default function ViewerPanel({ active = "" }) {
         </GestureDetector>
         {/* Look controls sit beside (not inside) the gesture view so a drag on
             the slider or a tap on a button never pans the camera. */}
+          {pillOn && (
+            <PressScale
+              onPress={() => setZoomOpen(true)}
+              style={[styles.zoomPill, pillLeft ? { left: 10 } : { right: 34 }]}
+              accessibilityLabel={`Zoom ${effZoom.toFixed(1)}x, ketuk untuk mengatur`}
+            >
+              <MaterialCommunityIcons name="magnify" size={15} color={COLORS.text} />
+              <Text style={styles.zoomPillText}>{effZoom.toFixed(1)}x</Text>
+            </PressScale>
+          )}
           {rulerOn && (
-            <View style={[styles.rulerWrap, bar && styles.shiftForBar]} pointerEvents="box-none">
+            <View style={[styles.rulerWrap]} pointerEvents="box-none">
               <View style={styles.rulerValue} pointerEvents="none">
                 <Text style={styles.rulerValueText}>{effZoom.toFixed(1)}x</Text>
               </View>
@@ -1812,9 +2143,11 @@ export default function ViewerPanel({ active = "" }) {
               the toolbar's Klik ▾ menu; Jendela opens in the control area. */}
           {camTools && zoomed && (
                   <Block
-                    style={[styles.minimap, styles.miniCorner, bar && styles.shiftForBar, { width: MINI_W, height: miniH }]}
+                    style={[styles.minimap, styles.miniCorner, { width: MINI_W, height: miniH }]}
                     onLayout={(e) => {
                       miniRef.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
+                      miniWS.value = Math.max(0, e.nativeEvent.layout.width - 2);
+                      miniHS.value = Math.max(0, e.nativeEvent.layout.height - 2);
                     }}
                     onTouchStart={(e) => onMiniTouch(e, false)}
                     onTouchMove={(e) => onMiniTouch(e, false)}
@@ -1835,10 +2168,22 @@ export default function ViewerPanel({ active = "" }) {
                         },
                       ]}
                     />
+                    <Reanimated.View pointerEvents="none" style={[styles.miniDot, miniDotStyle]} />
                   </Block>
           )}
+          {camTools && zoomed && cursorAway && (
+            <Reanimated.View style={[styles.hintWrap, hintStyle]} pointerEvents="box-none">
+              <Block>
+                <Pressable onPress={goToCursor} style={styles.hintBtn} hitSlop={8} accessibilityLabel="Ke kursor PC">
+                  <Reanimated.View style={hintArrowStyle}>
+                    <MaterialCommunityIcons name="arrow-right" size={18} color={COLORS.text} />
+                  </Reanimated.View>
+                </Pressable>
+              </Block>
+            </Reanimated.View>
+          )}
           {camTools && reticle && (
-            <View style={[styles.lookBar, bar && styles.shiftForBar, { bottom: rulerOn ? RULER_SPACE : 0 }]} pointerEvents="box-none">
+            <View style={[styles.lookBar, { bottom: rulerOn ? RULER_SPACE : pillOn ? 48 : 0 }]} pointerEvents="box-none">
               <Block style={styles.aimWrap}>
                 <Pressable onPress={() => clickAtReticle()} style={styles.aimBtn} hitSlop={4}>
                   <Text style={styles.aimText}>Klik</Text>
@@ -1856,7 +2201,7 @@ export default function ViewerPanel({ active = "" }) {
             </Reanimated.View>
           )}
           {(full || (camTools && zoomed)) && (
-            <Block style={[styles.toolRow, bar && styles.shiftForBar, camTools && zoomed && { top: 12 + miniH }]}>
+            <Block style={[styles.toolRow, camTools && zoomed && { top: 12 + miniH }]}>
               {full && (
                 <Pressable onPress={toggleFull} style={[styles.toolBtn, styles.toolBtnOn]} hitSlop={4} accessibilityLabel="Keluar layar penuh">
                   <Text style={[styles.toolText, styles.toolTextOn]}>✕</Text>
@@ -1864,13 +2209,13 @@ export default function ViewerPanel({ active = "" }) {
               )}
               {camTools && zoomed && (
                 <View style={styles.sharpPill} pointerEvents="none">
-                  <View style={[styles.sharpDot, { backgroundColor: sharp ? "#34c759" : "#ff9f0a" }]} />
+                  <View style={[styles.sharpDot, { backgroundColor: sharp ? COLORS.ok : COLORS.warn }]} />
                   <Text style={styles.sharpText}>{sharp ? "tajam" : "memuat"}</Text>
                 </View>
               )}
             </Block>
           )}
-        <View style={[styles.overlayTop, bar && styles.shiftForBar]} pointerEvents="none">
+        <View style={[styles.overlayTop]} pointerEvents="none">
           {hintOn && !streamOpen && (
             <Reanimated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={styles.hintPill}>
               <Text style={styles.hint}>{hintText}</Text>
@@ -1878,7 +2223,7 @@ export default function ViewerPanel({ active = "" }) {
           )}
           {!!clipNotice && (
             <Reanimated.View entering={FadeInDown.duration(160)} exiting={FadeOut.duration(200)} style={styles.clipChip}>
-              <MaterialCommunityIcons name="clipboard-text-outline" size={13} color="#ffffff" />
+              <MaterialCommunityIcons name="clipboard-text-outline" size={13} color={COLORS.text} />
               <Text style={styles.clipChipText}>{clipNotice.dir === "in" ? "Clipboard PC → HP" : "Clipboard HP → PC"}</Text>
             </Reanimated.View>
           )}
@@ -1905,7 +2250,7 @@ export default function ViewerPanel({ active = "" }) {
         </View>
         {!!ptr?.local && current !== "cam" && (
           <View style={styles.localChip} pointerEvents="none">
-            <MaterialCommunityIcons name="mouse" size={13} color="#ff9f0a" />
+            <MaterialCommunityIcons name="mouse" size={13} color={COLORS.warn} />
             <Text style={styles.localChipText}>Mouse PC sedang dipakai</Text>
           </View>
         )}
@@ -1945,7 +2290,7 @@ export default function ViewerPanel({ active = "" }) {
                 <MaterialCommunityIcons
                   name={snd.error ? "volume-alert" : snd.on ? "volume-high" : "volume-off"}
                   size={14}
-                  color={snd.error ? "#ff9f0a" : snd.on ? "#ffffff" : "rgba(255,255,255,0.55)"}
+                  color={snd.error ? COLORS.warn : snd.on ? COLORS.text : COLORS.muted}
                 />
               </Pressable>
             )}
@@ -1962,20 +2307,17 @@ export default function ViewerPanel({ active = "" }) {
             <VideoToggle />
           </Block>
         </MotionView>
-        {bar && (
-          <Block style={styles.bar}>
-            <BarScroll />
-          </Block>
-        )}
+        {/* Scroll rail on the right edge: always there, no menu trip. */}
+        {current !== "cam" && <EdgeRail style={styles.railPos} />}
         {overlay}
         {!full && <TransferPanel style={styles.transferWrap} />}
-        {(monOpen || moreOpen || clickOpen) && (
+        {(monOpen || moreOpen || clickMenuOpen) && (
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={() => {
               setMonOpen(false);
               setMoreOpen(false);
-              setClickOpen(false);
+              setClickMenuOpen(false);
             }}
             accessibilityLabel="Tutup menu"
           />
@@ -1989,24 +2331,6 @@ export default function ViewerPanel({ active = "" }) {
                 pickMonitorChip(id);
                 setMonOpen(false);
               }}
-            />
-          </Block>
-        </MotionView>
-        {/* Klik ▾: which mouse button a tap on the screen clicks. */}
-        <MotionView visible={clickOpen && !typing} kind="pop" origin="bottom left" style={styles.clickPop}>
-          <Block>
-            <MoreMenu
-              onClose={() => setClickOpen(false)}
-              items={[
-                { id: "left", icon: "mouse", label: "Kiri (L)", note: "klik biasa" },
-                { id: "right", icon: "mouse", label: "Kanan (R)", note: "menu konteks" },
-                { id: "middle", icon: "mouse", label: "Tengah (M)", note: "buka di tab baru" },
-              ].map((b) => ({
-                ...b,
-                on: !looking && clickBtn === b.id,
-                // Picking a button also switches to Klik mode.
-                onPress: () => setSel({ clickBtn: b.id, mode: "Click" }),
-              }))}
             />
           </Block>
         </MotionView>
@@ -2024,29 +2348,76 @@ export default function ViewerPanel({ active = "" }) {
                     pickAndSend().catch((err) => Alert.alert("Kirim file", String(err?.message || err)));
                   },
                 },
-                { id: "bar", icon: "gesture-swipe-vertical", label: "Bar scroll", on: bar, onPress: () => setSel({ bar: !bar }) },
+                camTools && { id: "full", icon: "fullscreen", label: "Layar penuh", onPress: toggleFull },
                 camTools && { id: "aim", icon: "crosshairs", label: "Bidik presisi", on: reticle, onPress: () => setReticle((v) => !v) },
+                touchpad && { id: "gestures", icon: "help-circle-outline", label: "Panduan gestur", onPress: () => setGuideOpen(true) },
                 { id: "fold", icon: fold ? "chevron-up" : "chevron-down", label: fold ? "Tampilkan kontrol" : "Lipat kontrol", on: fold, onPress: () => setSel({ fold: !fold }) },
               ]}
             />
           </Block>
         </MotionView>
+        <MotionView visible={clickMenuOpen && !looking && !typing} kind="pop" origin="bottom left" style={styles.clickPop}>
+          <Block style={styles.moreBox}>
+            <Text style={styles.clickPopHead}>Tap di layar = klik …</Text>
+            {MOUSE_BTNS.map((b) => {
+              const on = clickBtn === b.id;
+              return (
+                <Pressable
+                  key={b.id}
+                  onPress={() => {
+                    setSel({ clickBtn: b.id });
+                    setClickMenuOpen(false);
+                  }}
+                  style={({ pressed }) => [styles.moreItem, on && styles.moreItemOn, pressed && styles.tbBtnPressed]}
+                  accessibilityLabel={`Tombol mouse ${b.label}`}
+                  accessibilityState={{ selected: on }}
+                >
+                  <MaterialCommunityIcons name="mouse" size={18} color={COLORS.text} />
+                  <Text style={[styles.moreText, on && styles.tbLabelOn]}>{b.label}</Text>
+                  {on && <MaterialCommunityIcons name="check" size={18} color={COLORS.text} />}
+                </Pressable>
+              );
+            })}
+          </Block>
+        </MotionView>
+        <GestureGuide visible={guideOpen} onClose={() => setGuideOpen(false)} />
       </View>
       {!full && !typing && (
         <Toolbar
           items={[
-            // Mode stays on the toolbar (used all the time): one tap switches
-            // Klik <-> Lihat; icon + label show the active mode.
+            // Mode is a two-part segment: each half is its own target, so one
+            // tap always lands on the mode it shows (no ▾ inside a button).
             {
               id: "mode",
-              icon: looking ? "eye-outline" : "cursor-default-click-outline",
-              label: looking ? "Lihat" : `Klik · ${CLICK_BTNS.find((b) => b.id === clickBtn)?.label || "L"}`,
-              onPress: () => setSel({ mode: looking ? "Click" : "Look" }),
-              onMenu: () => {
-                setMoreOpen(false);
-                setMonOpen(false);
-                setClickOpen((v) => !v);
-              },
+              segment: [
+                {
+                  id: "look",
+                  icon: "eye-outline",
+                  label: "Lihat",
+                  on: looking,
+                  onPress: () => {
+                    setClickMenuOpen(false);
+                    setSel({ mode: "Look" });
+                  },
+                },
+                {
+                  id: "click",
+                  icon: "cursor-default-click-outline",
+                  label: looking ? "Klik" : `Klik · ${(MOUSE_BTNS.find((b) => b.id === clickBtn) || MOUSE_BTNS[0]).label}`,
+                  chevron: !looking,
+                  flex: 1.6,
+                  hint: looking ? undefined : "Pilih tombol mouse",
+                  on: !looking,
+                  onPress: () => {
+                    if (looking) {
+                      setSel({ mode: "Click" });
+                    } else {
+                      setMoreOpen(false);
+                      setClickMenuOpen((v) => !v);
+                    }
+                  },
+                },
+              ],
             },
             // One Zoom / Pas layar toggle: at Fit it opens/closes the zoom
             // slider; once zoomed (or in single-window mode) it fits back.
@@ -2071,16 +2442,15 @@ export default function ViewerPanel({ active = "" }) {
                     onPress: () => setZoomOpen((v) => !v),
                   }),
             camTools && { id: "win", icon: "application-outline", label: "Jendela", on: thumbs || !!win, onPress: () => setSel({ thumbs: !thumbs }) },
-            camTools && { id: "full", icon: "fullscreen", label: "Penuh", onPress: toggleFull },
             {
               id: "more",
               icon: "dots-horizontal",
               label: "Lainnya",
               // Lit while a tool from the menu is active, so it is never "lost".
-              on: moreOpen || bar || reticle || fold,
+              on: moreOpen || reticle || fold,
               onPress: () => {
                 setMonOpen(false);
-                setClickOpen(false);
+                setClickMenuOpen(false);
                 setMoreOpen((v) => !v);
               },
             },
@@ -2088,7 +2458,14 @@ export default function ViewerPanel({ active = "" }) {
         />
       )}
       {!full && !typing && (!fold || thumbsOn) && (
-      <View style={styles.controls}>
+      <View
+        style={styles.controls}
+        onLayout={measurePadRects}
+        onTouchStart={onCtlTouchStart}
+        onTouchMove={onCtlTouchMove}
+        onTouchEnd={onCtlTouchEnd}
+        onTouchCancel={cancelPad}
+      >
       {thumbsOn ? (
         // Jendela (B): the window list takes the control area, the stream stays clear.
         <WindowThumbBar
@@ -2109,39 +2486,26 @@ export default function ViewerPanel({ active = "" }) {
       <>
       {actions && (
         <View style={styles.btnRow}>
-          <PressScale onPress={() => send(msg.click("left", true, true))} style={styles.btn} accessibilityLabel="Klik kiri">
-            <Text style={styles.btnText}>Kiri</Text>
-          </PressScale>
-          <PressScale onPress={() => send(msg.click("middle", true, true))} style={[styles.btn, styles.btnMid]} accessibilityLabel="Klik tengah">
-            <MaterialCommunityIcons name="mouse" size={20} color={COLORS.muted} />
-          </PressScale>
-          <PressScale onPress={() => send(msg.click("right", true, true))} style={styles.btn} accessibilityLabel="Klik kanan">
-            <Text style={styles.btnText}>Kanan</Text>
-          </PressScale>
+          {klikBtn("left", "Klik kiri", "Kiri")}
+          {klikBtn("middle", "Klik tengah", null)}
+          {klikBtn("right", "Klik kanan", "Kanan")}
         </View>
       )}
       {touchpad && (
         <View style={styles.padCard}>
-          <View style={styles.pad} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onPadCancel}>
-            <Pressable
-              onPress={toggleDrag}
-              onTouchStart={() => {
-                padSkip.current = true;
-              }}
-              hitSlop={6}
-              style={[styles.dragBtn, dragOn && styles.dragBtnOn]}
-              accessibilityLabel={dragOn ? "Lepas drag" : "Mulai drag"}
-            >
-              <MaterialCommunityIcons name="hand-back-right-outline" size={15} color={dragOn ? "#ffffff" : COLORS.text} />
-              <Text style={[styles.dragText, dragOn && styles.dragTextOn]}>
-                {dragOn ? "Lepas" : clickBtn === "right" ? "Drag R" : clickBtn === "middle" ? "Drag M" : "Drag"}
-              </Text>
-            </Pressable>
-            <Text style={styles.padText} numberOfLines={2}>
-              {dragOn
-                ? "Drag aktif: geser untuk menyeret, tap Lepas untuk selesai"
-                : "Geser = gerak · 2 jari = scroll · Tap = klik · Tap 2 jari = klik kanan"}
-            </Text>
+          <View ref={padElRef.pad} collapsable={false} onLayout={measurePadRects} style={styles.pad}>
+            {padHint && (
+              <View pointerEvents="none">
+                <Text style={styles.padText}>{PAD_HINT}</Text>
+              </View>
+            )}
+            <View pointerEvents="none" style={styles.padLabelWrap}>
+              <MotionView visible={!!padLabel} kind="fade" style={styles.padLabel} pointerEvents="none">
+                <Text style={styles.padLabelText} numberOfLines={1}>
+                  {padLabelText}
+                </Text>
+              </MotionView>
+            </View>
           </View>
         </View>
       )}
@@ -2161,56 +2525,66 @@ const styles = StyleSheet.create({
   title: { color: COLORS.text, fontSize: 15, fontWeight: "800" },
   topScroll: { flex: 1 },
   topScrollContent: { flexDirection: "row", alignItems: "center", gap: 4 },
-  gear: { backgroundColor: COLORS.chip, borderRadius: 999, width: 30, height: 28, alignItems: "center", justifyContent: "center" },
+  gear: { backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, borderRadius: 999, width: 30, height: 28, alignItems: "center", justifyContent: "center" },
   gearText: { color: COLORS.muted, fontSize: 15, fontWeight: "800" },
-  fpsPill: { position: "absolute", top: 6, right: 6, maxWidth: "75%", backgroundColor: "rgba(18,18,20,0.8)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 6 },
+  fpsPill: { position: "absolute", top: 6, right: 6, maxWidth: "75%", backgroundColor: "rgba(9,9,11,0.8)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 6 },
   fpsStats: { flexShrink: 1 },
   fpsSound: { paddingLeft: 6, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: "rgba(255,255,255,0.25)" },
   streamPop: { position: "absolute", top: 4, left: 0, right: 0 },
-  clickSeg: { position: "absolute", left: 6, bottom: 6, flexDirection: "row", gap: 4, backgroundColor: "rgba(22,22,24,0.7)", borderRadius: 999, padding: 3 },
-  clickSegBtn: { width: 34, height: 26, borderRadius: 999, backgroundColor: "rgba(44,44,48,0.9)", alignItems: "center", justifyContent: "center" },
-  shiftForBar: { left: BAR_W + 4 },
+  clickSeg: { position: "absolute", left: 6, bottom: 6, flexDirection: "row", gap: 4, backgroundColor: "rgba(9,9,11,0.7)", borderRadius: 999, padding: 3 },
+  clickSegBtn: { width: 34, height: 26, borderRadius: 999, backgroundColor: "rgba(39,39,42,0.9)", alignItems: "center", justifyContent: "center" },
   toolbar: { flexDirection: "row", alignItems: "center", gap: 6, height: TOOLBAR_H, paddingHorizontal: 8, marginBottom: 6 },
-  tbBtn: { flex: 1, minWidth: 0, height: TOOLBAR_H, paddingHorizontal: 2, borderRadius: 10, backgroundColor: COLORS.card, alignItems: "center", justifyContent: "center", gap: 2 },
-  tbBtnOn: { backgroundColor: "rgba(94,92,230,0.22)" },
+  tbBtn: { flex: 1, minWidth: 0, height: TOOLBAR_H, paddingHorizontal: 2, borderRadius: 10, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, alignItems: "center", justifyContent: "center", gap: 2 },
+  tbBtnOn: { backgroundColor: COLORS.chip },
   tbBtnPressed: { opacity: 0.7 },
   tbLabel: { color: COLORS.muted, fontSize: 10, fontWeight: "600" },
-  tbLabelOn: { color: COLORS.accent, fontWeight: "700" },
+  tbLabelOn: { color: COLORS.text, fontWeight: "700" },
   morePop: { position: "absolute", right: 0, bottom: 6, width: 220 },
-  clickPop: { position: "absolute", left: 0, bottom: 6, width: 230 },
-  tbIconRow: { flexDirection: "row", alignItems: "center", gap: 0 },
+  clickPop: { position: "absolute", left: 0, bottom: 6, width: 220 },
+  clickPopHead: { color: COLORS.muted, fontSize: 11, fontWeight: "600", paddingHorizontal: 10, paddingTop: 4, paddingBottom: 6 },
+  tbSegLine: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2, minWidth: 0, maxWidth: "100%" },
+  tbSegText: { flexShrink: 1 },
+  tbSegChevron: { flexShrink: 0 },
+  tbSeg: { flex: 2.4, flexDirection: "row", height: TOOLBAR_H, padding: 3, gap: 3, borderRadius: 12, backgroundColor: COLORS.chip },
+  tbSegBtn: { flex: 1, minWidth: 0, borderRadius: 9, alignItems: "center", justifyContent: "center", gap: 2 },
+  tbSegOn: { backgroundColor: COLORS.bg },
+  tbSegLabelOn: { color: COLORS.text, fontWeight: "700" },
+  zoomPill: { position: "absolute", bottom: 10, flexDirection: "row", alignItems: "center", gap: 4, height: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: "rgba(9,9,11,0.9)", borderWidth: 1, borderColor: COLORS.line },
+  // Below the fps/sound pill in the top-right corner.
+  railPos: { top: 40, bottom: 8 },
+  zoomPillText: { color: COLORS.text, fontSize: 13, fontWeight: "800" },
   miniCorner: { position: "absolute", left: 6, top: 6 },
   aimWrap: { alignSelf: "flex-start" },
-  moreBox: { backgroundColor: "rgba(28,28,31,0.97)", borderRadius: 14, borderWidth: 1, borderColor: "#3a3a3e", padding: 6, gap: 2 },
+  moreBox: { backgroundColor: "rgba(9,9,11,0.97)", borderRadius: 14, borderWidth: 1, borderColor: COLORS.line, padding: 6, gap: 2 },
   moreItem: { flexDirection: "row", alignItems: "center", gap: 10, height: 44, paddingHorizontal: 10, borderRadius: 10 },
-  moreItemOn: { backgroundColor: "rgba(94,92,230,0.22)" },
+  moreItemOn: { backgroundColor: COLORS.chip },
   moreText: { color: COLORS.text, fontSize: 13, fontWeight: "600", flex: 1 },
   moreNote: { color: COLORS.muted, fontSize: 10 },
-  monPick: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, height: 28, paddingLeft: 10, paddingRight: 6, borderRadius: 14, backgroundColor: COLORS.chip, maxWidth: 130 },
+  monPick: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, height: 28, paddingLeft: 9, paddingRight: 5, borderRadius: 14, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, maxWidth: 130 },
   monPickText: { color: COLORS.text, fontSize: 12, fontWeight: "700", flexShrink: 1 },
   monPop: { position: "absolute", left: 0, top: 4 },
-  monBox: { backgroundColor: "rgba(28,28,31,0.97)", borderRadius: 14, borderWidth: 1, borderColor: "#3a3a3e", padding: 8, maxWidth: 300 },
+  monBox: { backgroundColor: "rgba(9,9,11,0.97)", borderRadius: 14, borderWidth: 1, borderColor: COLORS.line, padding: 8, maxWidth: 300 },
   popStats: { backgroundColor: COLORS.card, borderRadius: 12, marginHorizontal: 8, marginBottom: 4, paddingVertical: 6, paddingHorizontal: 8 },
   controls: { height: CONTROL_H, paddingHorizontal: 8, paddingBottom: CONTROL_PAD, gap: CONTROL_GAP, overflow: "hidden" },
   modes: { flexDirection: "row", alignItems: "center", gap: 4 },
   subTab: { backgroundColor: COLORS.chip, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 10 },
-  subTabActive: { backgroundColor: "#5e5ce6" },
+  subTabActive: { backgroundColor: COLORS.chip },
   subText: { color: COLORS.muted, fontWeight: "700" },
   subTextActive: { color: COLORS.text },
-  hint: { color: "#e5e5ea", fontSize: 11, fontWeight: "700" },
+  hint: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
   transferWrap: { position: "absolute", left: 8, right: 8, top: 36 },
-  clipChip: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(94,92,230,0.92)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
-  clipChipText: { color: "#ffffff", fontSize: 11, fontWeight: "700" },
-  hintPill: { alignSelf: "flex-start", backgroundColor: "rgba(22,22,24,0.8)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
+  clipChip: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(9,9,11,0.92)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
+  clipChipText: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
+  hintPill: { alignSelf: "flex-start", backgroundColor: "rgba(9,9,11,0.8)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
   overlayTop: { position: "absolute", left: 6, right: 6, top: 32, gap: 4 },
   stalled: { backgroundColor: "rgba(127,29,29,0.9)", borderRadius: 8, padding: 8 },
-  stalledText: { color: "#f2f2f5", fontSize: 12, fontWeight: "700", textAlign: "center" },
-  blocked: { backgroundColor: "rgba(44,44,48,0.9)", borderRadius: 8, padding: 6 },
+  stalledText: { color: COLORS.onDanger, fontSize: 12, fontWeight: "700", textAlign: "center" },
+  blocked: { backgroundColor: "rgba(9,9,11,0.9)", borderRadius: 8, padding: 6 },
   blockedText: { color: COLORS.muted, fontSize: 11, fontWeight: "700", textAlign: "center" },
   clickBtn: { flex: 1, backgroundColor: COLORS.chip, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  clickBtnActive: { backgroundColor: "#7c7aff" },
+  clickBtnActive: { backgroundColor: COLORS.fill },
   clickText: { color: COLORS.text, fontWeight: "800", fontSize: 12 },
-  clickTextActive: { color: "#ffffff" },
+  clickTextActive: { color: COLORS.onFill },
   viewerBox: { flex: 1, minHeight: 160, marginHorizontal: 8, marginBottom: 6, position: "relative" },
   viewerWrap: { flex: 1, borderRadius: 12, overflow: "hidden", backgroundColor: "#000" },
   canvasFill: { width: "100%", height: "100%" },
@@ -2222,63 +2596,89 @@ const styles = StyleSheet.create({
     height: RING,
     borderRadius: RING / 2,
     borderWidth: 2,
-    borderColor: "#7c7aff",
+    borderColor: COLORS.text,
     backgroundColor: "transparent",
     alignItems: "center",
     justifyContent: "center",
   },
-  ringLocal: { borderColor: "#ff9f0a" },
-  ringHidden: { borderStyle: "dashed", borderColor: "rgba(124,122,255,0.45)" },
+  ringLocal: { borderColor: COLORS.warn },
+  ringHidden: { borderStyle: "dashed", borderColor: "rgba(250,250,250,0.45)" },
   ringIcon: { textShadowColor: "#000", textShadowRadius: 3 },
-  localChip: { position: "absolute", left: 8, bottom: 8, flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "rgba(28,28,31,0.92)", borderRadius: 999, borderWidth: 1, borderColor: "rgba(255,159,10,0.6)", paddingVertical: 4, paddingHorizontal: 9 },
-  localChipText: { color: "#ff9f0a", fontSize: 11, fontWeight: "600" },
+  localChip: { position: "absolute", left: 8, bottom: 8, flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "rgba(9,9,11,0.92)", borderRadius: 999, borderWidth: 1, borderColor: "rgba(250,204,21,0.6)", paddingVertical: 4, paddingHorizontal: 9 },
+  localChipText: { color: COLORS.warn, fontSize: 11, fontWeight: "600" },
   lookBar: { position: "absolute", left: 0, right: 0, bottom: 0, padding: 6, gap: 6 },
   rulerWrap: { position: "absolute", left: 0, right: 0, bottom: 8, alignItems: "center", gap: 6 },
-  rulerValue: { height: 26, paddingHorizontal: 10, borderRadius: 13, backgroundColor: "#facc15", alignItems: "center", justifyContent: "center" },
-  rulerValueText: { color: "#1c1400", fontSize: 13, fontWeight: "800" },
-  ruler: { width: RULER_W, height: 48, borderRadius: 24, backgroundColor: "rgba(18,18,20,0.9)", borderWidth: 1, borderColor: "rgba(255,255,255,0.13)", overflow: "hidden" },
+  rulerValue: { height: 26, paddingHorizontal: 10, borderRadius: 13, backgroundColor: COLORS.warn, alignItems: "center", justifyContent: "center" },
+  rulerValueText: { color: COLORS.onFill, fontSize: 13, fontWeight: "800" },
+  ruler: { width: RULER_W, height: 48, borderRadius: 24, backgroundColor: "rgba(9,9,11,0.9)", borderWidth: 1, borderColor: "rgba(255,255,255,0.13)", overflow: "hidden" },
   tape: { position: "absolute", left: 0, top: 0, bottom: 0, width: RULER_UNIT * LOG_MAX + 2 },
   rTick: { position: "absolute", top: 17, width: 2, height: 9, marginLeft: -1, borderRadius: 1, backgroundColor: "rgba(255,255,255,0.35)" },
   rTickBig: { top: 9, height: 17, backgroundColor: "rgba(255,255,255,0.85)" },
   rLabel: { position: "absolute", top: 29, width: 24, textAlign: "center", color: "rgba(255,255,255,0.7)", fontSize: 10, fontWeight: "700" },
-  needle: { position: "absolute", left: RULER_W / 2 - 1.5, top: 4, bottom: 4, width: 3, borderRadius: 2, backgroundColor: "#facc15" },
+  needle: { position: "absolute", left: RULER_W / 2 - 1.5, top: 4, bottom: 4, width: 3, borderRadius: 2, backgroundColor: COLORS.warn },
   toolRow: { position: "absolute", left: 6, top: 6, flexDirection: "row", alignItems: "center", gap: 4 },
-  toolBtn: { width: 30, height: 26, borderRadius: 999, backgroundColor: "rgba(22,22,24,0.8)", alignItems: "center", justifyContent: "center" },
-  toolBtnOn: { backgroundColor: "#5e5ce6", borderWidth: 1, borderColor: "#7c7aff" },
-  toolText: { color: "#e5e5ea", fontSize: 13, fontWeight: "800" },
-  toolTextOn: { color: "#a5a1ff" },
-  sharpPill: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(22,22,24,0.7)", borderRadius: 999, paddingVertical: 3, paddingHorizontal: 7 },
+  toolBtn: { width: 30, height: 26, borderRadius: 999, backgroundColor: "rgba(9,9,11,0.8)", alignItems: "center", justifyContent: "center" },
+  toolBtnOn: { backgroundColor: COLORS.chip, borderWidth: 1, borderColor: COLORS.line },
+  toolText: { color: COLORS.text, fontSize: 13, fontWeight: "800" },
+  toolTextOn: { color: COLORS.text },
+  sharpPill: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(9,9,11,0.7)", borderRadius: 999, paddingVertical: 3, paddingHorizontal: 7 },
   sharpDot: { width: 7, height: 7, borderRadius: 4 },
-  sharpText: { color: "#d1d1d6", fontSize: 9, fontWeight: "800" },
-  clickSegInline: { flexDirection: "row", gap: 3, backgroundColor: "rgba(22,22,24,0.7)", borderRadius: 999, padding: 3 },
-  aimBtn: { backgroundColor: "#7c7aff", borderRadius: 999, paddingVertical: 6, paddingHorizontal: 12 },
-  aimText: { color: "#ffffff", fontWeight: "900", fontSize: 12 },
+  sharpText: { color: COLORS.muted, fontSize: 9, fontWeight: "800" },
+  clickSegInline: { flexDirection: "row", gap: 3, backgroundColor: "rgba(9,9,11,0.7)", borderRadius: 999, padding: 3 },
+  aimBtn: { backgroundColor: COLORS.fill, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 12 },
+  aimText: { color: COLORS.onFill, fontWeight: "900", fontSize: 12 },
   reticle: { position: "absolute", left: "50%", top: "50%", width: 40, height: 40, marginLeft: -20, marginTop: -20 },
-  retLine: { position: "absolute", backgroundColor: "#fff", borderRadius: 1, shadowColor: "#000", shadowOpacity: 0.8, shadowRadius: 2, elevation: 2 },
-  retDot: { position: "absolute", left: 17, top: 17, width: 6, height: 6, borderRadius: 3, backgroundColor: "#ef4444" },
+  retLine: { position: "absolute", backgroundColor: COLORS.text, borderRadius: 1, shadowColor: "#000", shadowOpacity: 0.8, shadowRadius: 2, elevation: 2 },
+  retDot: { position: "absolute", left: 17, top: 17, width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.danger },
   viewerBoxFull: { marginHorizontal: 0, marginBottom: 0 },
   lookBottom: { flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "flex-end" },
   zoomRowScroll: { flexGrow: 1, alignItems: "center" },
-  caretBadge: { position: "absolute", top: 6, right: 6, backgroundColor: "rgba(15,23,42,0.75)", borderRadius: 8, paddingVertical: 2, paddingHorizontal: 8 },
-  caretBadgeText: { color: "#e2e8f0", fontSize: 11, fontWeight: "700" },
-  zoomBadge: { backgroundColor: "rgba(124,45,18,0.9)", borderRadius: 8, paddingVertical: 4, paddingHorizontal: 12 },
-  zoomBadgeText: { color: "#fed7aa", fontWeight: "800", fontSize: 12 },
-  minimap: { backgroundColor: "rgba(22,22,24,0.85)", borderRadius: 6, borderWidth: 1, borderColor: "#3a3a3e", overflow: "hidden" },
-  viewport: { position: "absolute", borderWidth: 2, borderColor: "#7c7aff", backgroundColor: "rgba(124,122,255,0.18)" },
-  bar: { position: "absolute", left: 0, top: 0, bottom: 0, width: BAR_W },
+  caretBadge: { position: "absolute", top: 6, right: 6, backgroundColor: "rgba(9,9,11,0.75)", borderRadius: 8, paddingVertical: 2, paddingHorizontal: 8 },
+  caretBadgeText: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
+  zoomBadge: { backgroundColor: "rgba(9,9,11,0.9)", borderRadius: 8, paddingVertical: 4, paddingHorizontal: 12 },
+  zoomBadgeText: { color: COLORS.warn, fontWeight: "800", fontSize: 12 },
+  minimap: { backgroundColor: "rgba(9,9,11,0.85)", borderRadius: 6, borderWidth: 1, borderColor: COLORS.line, overflow: "hidden" },
+  miniDot: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width: MINI_DOT,
+    height: MINI_DOT,
+    borderRadius: MINI_DOT / 2,
+    backgroundColor: COLORS.text,
+    borderWidth: 2,
+    borderColor: COLORS.bg,
+  },
+  hintWrap: { position: "absolute", left: 0, top: 0, width: HINT, height: HINT },
+  hintBtn: {
+    width: HINT,
+    height: HINT,
+    borderRadius: HINT / 2,
+    backgroundColor: "rgba(9,9,11,0.85)",
+    borderWidth: 1,
+    borderColor: COLORS.line,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  viewport: { position: "absolute", borderWidth: 2, borderColor: COLORS.text, backgroundColor: "rgba(250,250,250,0.18)" },
   thumbWrap: { position: "absolute", left: 6, right: 6, bottom: 6 },
   error: { color: COLORS.danger, paddingHorizontal: 8, textAlign: "center", fontSize: 12 },
   btnRow: { flexDirection: "row", gap: 6, height: PAD_BTN_H },
-  btn: { flex: 1, backgroundColor: COLORS.chip, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  btn: { flex: 1, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   btnMid: { flex: 0, width: 52 },
   btnText: { color: COLORS.text, fontWeight: "700", fontSize: 14 },
-  padCard: { flex: 1, flexDirection: "row", gap: 6, padding: 6, borderRadius: 14, backgroundColor: COLORS.card, borderWidth: StyleSheet.hairlineWidth, borderColor: "#3a3a3e" },
-  pad: { flex: 1, overflow: "hidden", justifyContent: "space-between", padding: 2 },
-  padText: { color: COLORS.muted, fontSize: 11, paddingLeft: 4 },
-  dragBtn: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 5, height: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: COLORS.chip },
-  dragBtnOn: { backgroundColor: COLORS.fill, borderWidth: 1, borderColor: COLORS.accent },
-  dragText: { color: COLORS.text, fontSize: 12, fontWeight: "700" },
-  dragTextOn: { color: "#ffffff" },
+  padCard: { flex: 1, flexDirection: "row", gap: 6, padding: 6, borderRadius: 14, backgroundColor: COLORS.card, borderWidth: StyleSheet.hairlineWidth, borderColor: COLORS.line },
+  // under a finger (a quick tap too); "Ditahan" (btnHeld) takes over after HOLD_SHOW_MS. Fill only:
+  // a scale would skew the hit rects measurePadRects() reads when the last finger lifts.
+  btnPressed: { backgroundColor: COLORS.chip },
+  btnHeld: { backgroundColor: COLORS.fill },
+  btnTextHeld: { color: COLORS.onFill },
+  btnTextMid: { fontWeight: "700", fontSize: 10 },
+  pad: { flex: 1, overflow: "hidden", alignItems: "center", justifyContent: "center", padding: 2 },
+  padText: { color: COLORS.muted, fontSize: 11, lineHeight: 16, textAlign: "center", paddingHorizontal: 8 },
+  padLabelWrap: { position: "absolute", top: 6, left: 0, right: 0, alignItems: "center" },
+  padLabel: { height: 30, borderRadius: 15, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: COLORS.fill },
+  padLabelText: { color: COLORS.onFill, fontSize: 12, fontWeight: "700" },
   lagWrap: { position: "absolute", left: 8, right: 64, top: 36 },
   lagBelowWin: { top: 74 },
   winWrap: { position: "absolute", left: 8, right: 64, top: 34 },

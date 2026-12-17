@@ -103,9 +103,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#1c1c1f",
+    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: "#3a3a3e",
+    borderColor: COLORS.line,
     borderRadius: 14,
     paddingVertical: 10,
     paddingLeft: 14,
@@ -117,5 +117,5 @@ const styles = StyleSheet.create({
   later: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10 },
   laterText: { color: COLORS.muted, fontWeight: "700", fontSize: 13 },
   get: { backgroundColor: COLORS.fill, paddingVertical: 8, paddingHorizontal: 14, borderRadius: 10 },
-  getText: { color: "#fff", fontWeight: "800", fontSize: 13 },
+  getText: { color: COLORS.onFill, fontWeight: "800", fontSize: 13 },
 });

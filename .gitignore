@@ -32,6 +32,11 @@ desktop.ini
 
 PCRemote.old.exe
 
+# Launcher test exes (left behind when a test fails)
+launcher/NetstatTest.exe
+launcher/DashDataTest.exe
+launcher/DashShot.exe
+
 # ffmpeg minimal build (tools/ffmpeg/build.sh)
 tools/ffmpeg/work/
 tools/ffmpeg/out/

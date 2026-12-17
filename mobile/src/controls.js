@@ -334,9 +334,9 @@ export function useRtt() {
   return ms;
 }
 const HEALTH = {
-  ok: { label: "Lancar", color: "#34c759" },
-  slow: { label: "Lambat", color: "#facc15" },
-  off: { label: "Putus", color: "#f87171" },
+  ok: { label: "Lancar", color: COLORS.ok },
+  slow: { label: "Lambat", color: COLORS.warn },
+  off: { label: "Putus", color: COLORS.danger },
 };
 
 export function StreamHealth() {
@@ -611,7 +611,7 @@ export function ConnDot() {
       if (event.t === "status" || event.t === "hello" || event.t === "close") setSt(getStatus());
     });
   }, []);
-  const color = st.connected ? COLORS.ok : st.status === "reconnecting" ? "#facc15" : COLORS.muted;
+  const color = st.connected ? COLORS.ok : st.status === "reconnecting" ? COLORS.warn : COLORS.muted;
   const glyph = st.connected ? "●" : st.status === "reconnecting" ? "↻" : "○";
   // Tap: Perangkat screen (current PC, log out, recent PCs, connection log).
   return (
@@ -634,7 +634,7 @@ export function ConnDot() {
 const styles = StyleSheet.create({
   box: { backgroundColor: COLORS.card, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 6, gap: 4, marginHorizontal: 8, marginTop: 0, position: "relative" },
   presets: { flexDirection: "row", gap: 6, alignItems: "center" },
-  dropBtn: { backgroundColor: "#5e5ce6", borderRadius: 8, height: 30, justifyContent: "center", paddingHorizontal: 10 },
+  dropBtn: { backgroundColor: COLORS.chip, borderRadius: 8, height: 30, justifyContent: "center", paddingHorizontal: 10 },
   dropText: { color: COLORS.text, fontWeight: "800", fontSize: 12 },
   stepper: { flex: 1, flexDirection: "row", backgroundColor: COLORS.chip, borderRadius: 8, height: 30, paddingHorizontal: 2, alignItems: "center", justifyContent: "space-between" },
   stepBtn: { borderRadius: 6, width: 28, height: 28, alignItems: "center", justifyContent: "center" },
@@ -644,26 +644,26 @@ const styles = StyleSheet.create({
   stepCaption: { color: COLORS.muted, fontWeight: "700", fontSize: 8, lineHeight: 10 },
   stepValue: { color: COLORS.text, fontWeight: "800", fontSize: 12 },
   stats: { color: COLORS.muted, fontSize: 11, fontWeight: "700", textAlign: "center" },
-  statsWarn: { color: "#fbbf24" },
+  statsWarn: { color: COLORS.warn },
   health: { flexDirection: "row", alignItems: "center", gap: 6 },
   healthDot: { width: 8, height: 8, borderRadius: 4 },
   healthText: { color: COLORS.text, fontSize: 11, fontWeight: "600" },
   healthMs: { color: "rgba(255,255,255,0.7)", fontSize: 11, fontWeight: "500", fontVariant: ["tabular-nums"] },
   modalShade: { flex: 1, alignItems: "center", justifyContent: "center" },
-  modalBox: { backgroundColor: COLORS.card, borderRadius: 14, padding: 8, gap: 4, minWidth: 200 },
+  modalBox: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.line, borderRadius: 14, padding: 7, gap: 4, minWidth: 200 },
   modalItem: { borderRadius: 10, paddingVertical: 12, paddingHorizontal: 16, alignItems: "center" },
-  modalItemActive: { backgroundColor: "#5e5ce6" },
+  modalItemActive: { backgroundColor: COLORS.chip },
   modalText: { color: COLORS.muted, fontWeight: "800", fontSize: 14 },
   modalTextActive: { color: COLORS.text },
   wideBtn: { backgroundColor: COLORS.chip, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 14 },
   wideText: { color: COLORS.text, fontWeight: "800", fontSize: 12 },
-  lag: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(28,28,31,0.94)", borderRadius: 12, borderWidth: 1, borderColor: "rgba(255,159,10,0.55)", paddingVertical: 6, paddingLeft: 10, paddingRight: 8 },
+  lag: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(9,9,11,0.94)", borderRadius: 12, borderWidth: 1, borderColor: "rgba(250,204,21,0.55)", paddingVertical: 6, paddingLeft: 10, paddingRight: 8 },
   lagText: { flex: 1, color: COLORS.text, fontSize: 12, fontWeight: "500" },
-  lagBtn: { backgroundColor: COLORS.fill, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 10 },
-  lagBtnText: { color: "#ffffff", fontSize: 11, fontWeight: "700" },
+  lagBtn: { backgroundColor: COLORS.chip, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 10 },
+  lagBtnText: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
   lagX: { color: COLORS.muted, fontSize: 14, fontWeight: "700" },
   connDot: { fontSize: 14, fontWeight: "800" },
   connPill: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: COLORS.chip, borderRadius: 999, height: 30, paddingHorizontal: 12, maxWidth: 140 },
-  connPillPressed: { backgroundColor: "#5e5ce6" },
+  connPillPressed: { opacity: 0.6 },
   connLabel: { color: COLORS.text, fontSize: 13, fontWeight: "800" },
 });

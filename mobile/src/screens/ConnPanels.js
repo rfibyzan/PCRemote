@@ -11,7 +11,7 @@ import { addListener, connLog, connLogText, getRecent } from "../connection";
 import { clockOf } from "../connlog";
 import { agoText } from "../recent";
 
-const LEVEL_COLOR = { error: COLORS.danger, warn: "#fbbf24", ok: COLORS.ok, info: "#d1d1d6" };
+const LEVEL_COLOR = { error: COLORS.danger, warn: COLORS.warn, ok: COLORS.ok, info: COLORS.muted };
 
 export function useConnLog() {
   const [items, setItems] = useState(connLog.list());
@@ -117,20 +117,20 @@ export const panelStyles = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
-  logBox: { backgroundColor: "#161618", borderRadius: 12, padding: 10, gap: 4 },
+  logBox: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, padding: 9, gap: 4 },
   logHead: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 2 },
   logTitle: { color: COLORS.muted, fontSize: 12, fontWeight: "800", flex: 1, letterSpacing: 1, textTransform: "uppercase" },
-  logBtn: { color: COLORS.accent, fontSize: 13, fontWeight: "800", paddingVertical: 6, paddingHorizontal: 4 },
+  logBtn: { color: COLORS.text, fontSize: 13, fontWeight: "800", paddingVertical: 6, paddingHorizontal: 4 },
   logLine: { fontSize: 11, fontFamily: "monospace", paddingVertical: 1 },
-  logTime: { color: "#6e6e73" },
-  logEmpty: { color: "#6e6e73", fontSize: 12 },
+  logTime: { color: COLORS.dim },
+  logEmpty: { color: COLORS.dim, fontSize: 12 },
   sectionTitle: panelStylesTitle(),
   recentBox: { gap: 6 },
-  recentRow: { flexDirection: "row", alignItems: "center", backgroundColor: COLORS.card, borderRadius: 12 },
-  recentMain: { flex: 1, paddingVertical: 14, paddingHorizontal: 14 },
+  recentRow: { flexDirection: "row", alignItems: "center", backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.line, borderRadius: 12 },
+  recentMain: { flex: 1, paddingVertical: 13, paddingHorizontal: 13 },
   recentName: { color: COLORS.text, fontWeight: "800", fontSize: 14 },
   recentMeta: { color: COLORS.muted, fontSize: 12, marginTop: 2 },
-  recentX: { paddingHorizontal: 18, paddingVertical: 16, borderLeftWidth: 1, borderLeftColor: "#2c2c30" },
+  recentX: { paddingHorizontal: 18, paddingVertical: 16, borderLeftWidth: 1, borderLeftColor: COLORS.line },
   recentXText: { color: COLORS.danger, fontWeight: "800", fontSize: 18 },
 });
 

@@ -1,13 +1,13 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
-import Text from "../../AppText";
-import { Ionicons, MaterialCommunityIcons, MaterialIcons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Redirect, Tabs, useSegments } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useIsConnected } from "../../connection";
 import { familyFor } from "../../fonts";
 import { useSel } from "../../controls";
 import ViewerPanel from "../../viewer";
+import { COLORS } from "../../components";
 
 /**
  * Final navigation: PAD | TYPE | GAME | WIN.
@@ -23,16 +23,16 @@ const VIEWER_TABS = new Set(["Pad", "Type", "Win"]);
 const FULL_KEYS = ["full"];
 
 function PadIcon({ color }) {
-  return <MaterialIcons name="touch-app" size={22} color={color} />;
+  return <MaterialCommunityIcons name="cursor-default-outline" size={22} color={color} />;
 }
 function TypeIcon({ color }) {
-  return <Text style={{ color, fontWeight: "800", fontSize: 20, fontFamily: "serif" }}>T</Text>;
+  return <MaterialCommunityIcons name="keyboard-outline" size={22} color={color} />;
 }
 function GameIcon({ color }) {
   return <Ionicons name="game-controller-outline" size={22} color={color} />;
 }
 function WinIcon({ color }) {
-  return <MaterialCommunityIcons name="microsoft-windows" size={20} color={color} />;
+  return <MaterialCommunityIcons name="application-outline" size={22} color={color} />;
 }
 
 export default function TabsLayout() {
@@ -60,27 +60,27 @@ export default function TabsLayout() {
           screenOptions={{
             headerShown: false,
             animation: "none",
-            sceneStyle: { backgroundColor: "#0b0b0d" },
-            tabBarStyle: { backgroundColor: "#141416", borderTopColor: "#2c2c30", height: barH, paddingBottom: insets.bottom },
+            sceneStyle: { backgroundColor: COLORS.bg },
+            tabBarStyle: { backgroundColor: COLORS.bg, borderTopColor: COLORS.line, height: barH, paddingBottom: insets.bottom },
             tabBarLabelStyle: familyFor("600") ? { fontFamily: familyFor("600") } : undefined,
-            tabBarActiveTintColor: "#a5a1ff",
-            tabBarInactiveTintColor: "#8e8e93",
+            tabBarActiveTintColor: COLORS.text,
+            tabBarInactiveTintColor: COLORS.dim,
           }}
         >
-          <Tabs.Screen name="Pad" options={{ title: "PAD", tabBarIcon: ({ color }) => <PadIcon color={color} /> }} />
+          <Tabs.Screen name="Pad" options={{ title: "Pad", tabBarIcon: ({ color }) => <PadIcon color={color} /> }} />
           <Tabs.Screen
             name="Type"
-            options={{ title: "TYPE", tabBarHideOnKeyboard: true, tabBarIcon: ({ color }) => <TypeIcon color={color} /> }}
+            options={{ title: "Type", tabBarHideOnKeyboard: true, tabBarIcon: ({ color }) => <TypeIcon color={color} /> }}
           />
           <Tabs.Screen
             name="Game"
             options={{
-              title: "GAME",
+              title: "Game",
               tabBarStyle: { display: "none" },
               tabBarIcon: ({ color }) => <GameIcon color={color} />,
             }}
           />
-          <Tabs.Screen name="Win" options={{ title: "WIN", tabBarIcon: ({ color }) => <WinIcon color={color} /> }} />
+          <Tabs.Screen name="Win" options={{ title: "Win", tabBarIcon: ({ color }) => <WinIcon color={color} /> }} />
         </Tabs>
       </View>
     </View>
@@ -88,7 +88,7 @@ export default function TabsLayout() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#0b0b0d" },
+  root: { flex: 1, backgroundColor: COLORS.bg },
   fill: { flex: 1 },
   gone: { height: 0, overflow: "hidden" },
 });

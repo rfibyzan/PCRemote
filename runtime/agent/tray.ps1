@@ -16,7 +16,13 @@ function Send-Cmd([string]$cmd) {
 
 $notify = New-Object System.Windows.Forms.NotifyIcon
 $notify.Text = "PC Remote"
-if ($Icon -and (Test-Path -LiteralPath $Icon)) {
+# Tray = the cursor alone: white on a dark taskbar, black on a light one.
+$light = $false
+try { $light = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" -ErrorAction Stop).SystemUsesLightTheme -eq 1 } catch {}
+$glyph = Join-Path $PSScriptRoot $(if ($light) { "tray-black.ico" } else { "tray-white.ico" })
+if (Test-Path -LiteralPath $glyph) {
+  $notify.Icon = New-Object System.Drawing.Icon($glyph, [System.Windows.Forms.SystemInformation]::SmallIconSize)
+} elseif ($Icon -and (Test-Path -LiteralPath $Icon)) {
   $notify.Icon = New-Object System.Drawing.Icon($Icon)
 } else {
   $notify.Icon = [System.Drawing.SystemIcons]::Application

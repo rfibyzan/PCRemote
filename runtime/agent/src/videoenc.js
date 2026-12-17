@@ -67,10 +67,12 @@ export function captureRect(mon) {
 }
 
 function encoderArgs(encoder, kbps, fps) {
-  const g = String(Math.max(1, Math.round(fps * 2))); // GOP ~2 s
+  // GOP ~1 s: after a dropped P-frame (shouldSendAu) the phone waits for the
+  // next IDR, and ffmpeg's CLI cannot be asked for one on demand.
+  const g = String(Math.max(1, Math.round(fps)));
   const b = `${kbps}k`;
-  // Small VBV buffer = frames that never sit in a rate-control queue.
-  const buf = `${Math.max(200, Math.round(kbps / 2))}k`;
+  // VBV of ~3 frames: a keyframe cannot smear over half a second of queue.
+  const buf = `${Math.max(150, Math.round((kbps * 3) / Math.max(1, fps)))}k`;
   const common = ["-g", g, "-bf", "0", "-b:v", b, "-maxrate", b, "-bufsize", buf];
   switch (encoder) {
     case "h264_nvenc":

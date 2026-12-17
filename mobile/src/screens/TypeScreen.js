@@ -380,13 +380,13 @@ export default function TypeScreen() {
               style={({ pressed }) => [styles.key, k.arrow && styles.keyArrow, k.on && styles.keyActive, pressed && styles.keyPressed]}
             >
               {k.icon ? (
-                <MaterialCommunityIcons name={k.icon} size={16} color={COLORS.text} />
+                <MaterialCommunityIcons name={k.icon} size={16} color={k.on ? COLORS.onFill : COLORS.text} />
               ) : (
                 <Text style={[styles.keyText, small && styles.keyTextSmall, k.on && styles.keyTextActive]} numberOfLines={1}>
                   {k.label}
                 </Text>
               )}
-              {k.lock && <MaterialCommunityIcons name="lock" size={9} color="#ffffff" style={styles.keyLock} />}
+              {k.lock && <MaterialCommunityIcons name="lock" size={9} color={k.on ? COLORS.onFill : COLORS.text} style={styles.keyLock} />}
             </Pressable>
           );
         })}
@@ -439,19 +439,19 @@ export default function TypeScreen() {
                 </Text>
                 <Pressable
                   onPress={() => setKb(kb === "num" ? "text" : "num")}
-                  style={[styles.pillKey, kb === "num" && styles.keyActive]}
+                  style={[styles.pillKey, kb === "num" && styles.pillKeyOn]}
                   hitSlop={4}
                   accessibilityLabel={kb === "num" ? "Keyboard biasa" : "Keyboard dengan baris angka"}
                 >
-                  <Text style={styles.pillKeyText}>123</Text>
+                  <Text style={[styles.pillKeyText, kb !== "num" && styles.pillKeyTextOff]}>123</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => setCaretFollow(!caretPref.follow)}
-                  style={[styles.pillKey, caretPref.follow && styles.keyActive]}
+                  style={[styles.pillKey, caretPref.follow && styles.pillKeyOn]}
                   hitSlop={4}
                   accessibilityLabel={caretPref.follow ? "Zoom ikut teks: nyala" : "Zoom ikut teks: mati"}
                 >
-                  <MaterialCommunityIcons name={caretPref.follow ? "magnify-scan" : "magnify-remove-outline"} size={18} color={COLORS.text} />
+                  <MaterialCommunityIcons name={caretPref.follow ? "magnify-scan" : "magnify-remove-outline"} size={18} color={caretPref.follow ? COLORS.text : COLORS.muted} />
                 </Pressable>
                 <Pressable onPress={stopLive} style={styles.pillKey} hitSlop={4} accessibilityLabel="Tutup keyboard">
                   <MaterialCommunityIcons name="chevron-down" size={18} color={COLORS.text} />
@@ -470,7 +470,7 @@ export default function TypeScreen() {
         <View style={styles.freeRow}>
           {mode === "live" ? (
             <Pressable onPress={startLive} style={({ pressed }) => [styles.liveBtn, pressed && styles.keyPressed]} accessibilityLabel="Ketik langsung ke PC">
-              <MaterialCommunityIcons name="keyboard-outline" size={20} color="#ffffff" />
+              <MaterialCommunityIcons name="keyboard-outline" size={20} color={COLORS.onFill} />
               <Text style={styles.liveBtnText}>{heldHint ? `Ketik ke PC · ${heldHint}` : "Ketik ke PC"}</Text>
             </Pressable>
           ) : (
@@ -481,7 +481,7 @@ export default function TypeScreen() {
                 onChangeText={setFree}
                 onSubmitEditing={sendField}
                 placeholder="Teks panjang, lalu Kirim"
-                placeholderTextColor={COLORS.muted}
+                placeholderTextColor={COLORS.dim}
                 autoCapitalize="none"
                 autoCorrect={false}
                 blurOnSubmit={false}
@@ -515,7 +515,7 @@ export default function TypeScreen() {
                   style={({ pressed }) => [styles.snip, pressed && styles.keyPressed]}
                   accessibilityLabel={`Kirim: ${snipLabel(s.t)}`}
                 >
-                  <MaterialCommunityIcons name={s.fav ? "star" : "history"} size={15} color={s.fav ? "#facc15" : COLORS.muted} />
+                  <MaterialCommunityIcons name={s.fav ? "star" : "history"} size={15} color={s.fav ? COLORS.warn : COLORS.muted} />
                   <Text style={styles.snipText} numberOfLines={1}>{snipLabel(s.t)}</Text>
                 </Pressable>
               ))}
@@ -533,38 +533,40 @@ export default function TypeScreen() {
 }
 
 const styles = StyleSheet.create({
-  keyActive: { backgroundColor: "#5e5ce6", borderWidth: 1, borderColor: COLORS.accent },
+  keyActive: { backgroundColor: COLORS.fill, borderWidth: 1, borderColor: COLORS.fill },
   keyPressed: { opacity: 0.6 },
   keyText: { color: COLORS.text, fontSize: 12, fontWeight: "700" },
-  keyTextActive: { color: "#ffffff" },
-  free: { flex: 1, height: FIELD_H, backgroundColor: COLORS.card, color: COLORS.text, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 0 },
+  keyTextActive: { color: COLORS.onFill },
+  free: { flex: 1, height: FIELD_H, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, color: COLORS.text, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 0 },
   freeRow: { flexDirection: "row", gap: 6, alignItems: "center", height: FIELD_H },
-  liveBtn: { flex: 1, height: FIELD_H, borderRadius: 12, backgroundColor: "#5e5ce6", flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
-  liveBtnText: { color: "#ffffff", fontSize: 14, fontWeight: "700" },
-  sendBtn: { height: FIELD_H, paddingHorizontal: 16, borderRadius: 10, backgroundColor: "#5e5ce6", alignItems: "center", justifyContent: "center" },
+  liveBtn: { flex: 1, height: FIELD_H, borderRadius: 10, backgroundColor: COLORS.fill, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
+  liveBtnText: { color: COLORS.onFill, fontSize: 14, fontWeight: "700" },
+  sendBtn: { height: FIELD_H, paddingHorizontal: 16, borderRadius: 10, backgroundColor: COLORS.fill, alignItems: "center", justifyContent: "center" },
   sendBtnOff: { opacity: 0.5 },
-  modeBtn: { width: FIELD_H, height: FIELD_H, borderRadius: 12, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
+  modeBtn: { width: FIELD_H, height: FIELD_H, borderRadius: 10, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
   // Fixed rows: text keys share the width, arrows stay narrow. Never scrolls.
   keyRow: { flexDirection: "row", gap: 4 },
-  key: { flex: 1, minWidth: 0, borderRadius: 9, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center", paddingHorizontal: 1 },
+  key: { flex: 1, minWidth: 0, borderRadius: 10, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, alignItems: "center", justifyContent: "center", paddingHorizontal: 0 },
   keyArrow: { flex: 0, width: 32 },
   keyTextSmall: { fontSize: 11 },
   keyLock: { position: "absolute", top: 2, right: 3 },
   snipArea: { justifyContent: "center" },
   snipRow: { flexDirection: "row", gap: 6, alignItems: "center" },
-  snip: { flexDirection: "row", alignItems: "center", gap: 6, height: SNIP_H, paddingHorizontal: 12, borderRadius: 18, backgroundColor: COLORS.card, maxWidth: 220 },
+  snip: { flexDirection: "row", alignItems: "center", gap: 6, height: SNIP_H, paddingHorizontal: 11, borderRadius: 18, backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.line, maxWidth: 220 },
   snipText: { color: COLORS.text, fontSize: 12, fontWeight: "600", flexShrink: 1 },
   snipEmpty: { color: COLORS.muted, fontSize: 11 },
   hiddenInput: { position: "absolute", left: 0, bottom: 0, width: 2, height: 2, opacity: 0, color: "transparent" },
   // Top: the field being typed into usually sits at the bottom of the view.
-  pill: { position: "absolute", left: 8, right: 8, top: 8, flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 10, paddingRight: 4, paddingVertical: 4, borderRadius: 18, backgroundColor: "rgba(18,18,20,0.92)", borderWidth: 1, borderColor: "rgba(255,255,255,0.14)" },
-  pillDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#34c759" },
+  pill: { position: "absolute", left: 8, right: 8, top: 8, flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 10, paddingRight: 4, paddingVertical: 4, borderRadius: 18, backgroundColor: "rgba(9,9,11,0.92)", borderWidth: 1, borderColor: COLORS.line },
+  pillDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.ok },
   pillRecent: { flex: 1, color: COLORS.text, fontSize: 13, marginHorizontal: 4 },
   pillIdle: { color: COLORS.muted },
-  pillHeld: { color: COLORS.accent, fontWeight: "700" },
-  pillCaret: { color: "#34c759", fontWeight: "700" },
-  pillKey: { minWidth: 40, height: 28, paddingHorizontal: 8, borderRadius: 14, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
+  pillHeld: { color: COLORS.text, fontWeight: "700" },
+  pillCaret: { color: COLORS.ok, fontWeight: "700" },
+  pillKey: { minWidth: 40, height: 28, paddingHorizontal: 8, borderRadius: 14, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, alignItems: "center", justifyContent: "center" },
+  pillKeyOn: { backgroundColor: COLORS.chip },
+  pillKeyTextOff: { color: COLORS.muted },
   pillKeyText: { color: COLORS.text, fontSize: 12, fontWeight: "700" },
   // Quick keys docked at the bottom of the viewer = right above the keyboard.
-  dock: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 6, paddingVertical: 4, backgroundColor: "rgba(20,20,22,0.96)", borderBottomLeftRadius: 12, borderBottomRightRadius: 12 },
+  dock: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 6, paddingVertical: 4, backgroundColor: "rgba(9,9,11,0.96)", borderBottomLeftRadius: 12, borderBottomRightRadius: 12 },
 });

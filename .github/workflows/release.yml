@@ -11,7 +11,8 @@ name: Release
 # If the repo secret ANDROID_KEYSTORE_B64 exists (plus ANDROID_KEYSTORE_PASSWORD,
 # ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD), the APK is built here with Gradle
 # (no EAS quota), signed with the EAS keystore, and replaces that attachment.
-# Note: SF Pro is gitignored, so a CI-built APK uses Roboto.
+# SF Pro: the repo holds it only encrypted; with the SF_FONTS_KEY secret the
+# CI-built APK uses it, without the secret it falls back to Roboto.
 on:
   push:
     tags: ["v*"]
@@ -101,7 +102,11 @@ jobs:
           $rc = $LASTEXITCODE; Report $o; if ($rc -ne 0) { exit $rc }
           $o = .\NetstatTest.exe 2>&1
           $rc = $LASTEXITCODE; Report $o; if ($rc -ne 0) { exit $rc }
-          $o = & $csc /nologo /noconfig /target:winexe /platform:anycpu /optimize+ /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:..\runtime\agent\webview2\Microsoft.Web.WebView2.Core.dll /r:..\runtime\agent\webview2\Microsoft.Web.WebView2.WinForms.dll /win32icon:..\runtime\agent\icon.ico /win32manifest:app.manifest /out:..\PCRemote.exe PCRemote.cs Netstat.cs AppIdentity.cs DashboardWindow.cs DashForm.cs 2>&1
+          $o = & $csc /nologo /noconfig /target:exe /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /out:DashDataTest.exe DashDataTest.cs DashData.cs DashClient.cs 2>&1
+          $rc = $LASTEXITCODE; Report $o; if ($rc -ne 0) { exit $rc }
+          $o = .\DashDataTest.exe 2>&1
+          $rc = $LASTEXITCODE; Report $o; if ($rc -ne 0) { exit $rc }
+          $o = & $csc /nologo /noconfig /target:winexe /platform:anycpu /optimize+ /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:..\runtime\agent\webview2\Microsoft.Web.WebView2.Core.dll /r:..\runtime\agent\webview2\Microsoft.Web.WebView2.WinForms.dll /win32icon:..\runtime\agent\icon.ico /win32manifest:app.manifest /out:..\PCRemote.exe PCRemote.cs Netstat.cs AppIdentity.cs DashboardWindow.cs DashForm.cs DashData.cs DashClient.cs DashTheme.cs DashControls.cs NativeDash.cs 2>&1
           $rc = $LASTEXITCODE; Report $o; if ($rc -ne 0) { exit $rc }
           $vi = (Get-Item ..\PCRemote.exe).VersionInfo
           $vi | Format-List FileDescription, ProductName, FileVersion
@@ -162,6 +167,18 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # SF Pro may not be redistributed, so the repo only holds it encrypted
+      # (mobile/assets/fonts/sfpro.tar.gz.enc). Without the SF_FONTS_KEY
+      # secret the APK falls back to Roboto (metro.config.js).
+      - name: Decrypt SF Pro (optional)
+        if: env.KS_B64 != ''
+        env:
+          SF_FONTS_KEY: ${{ secrets.SF_FONTS_KEY }}
+        run: |
+          if [ -z "$SF_FONTS_KEY" ]; then echo "SF_FONTS_KEY not set: Roboto"; exit 0; fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:SF_FONTS_KEY \
+            -in assets/fonts/sfpro.tar.gz.enc | tar xzf - -C assets/fonts
+          ls -l assets/fonts/*.otf
       - name: Build APK with Gradle (no EAS)
         if: env.KS_B64 != ''
         run: |

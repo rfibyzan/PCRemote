@@ -20,8 +20,10 @@
 //      runtime\node.exe src\index.js in runtime\agent with PATH=runtime;...,
 //      PCREMOTE_TRAY=1, PCREMOTE_LAUNCHER=1 (the agent then shows no tray of
 //      its own) and PCREMOTE_HOME=<this folder>.
-//   4. Own the tray icon: left click / "Open dashboard" opens
-//      http://127.0.0.1:<port>/, "Close PC Remote" stops the agent and exits.
+//   4. Own the tray icon: left click / "Open dashboard" opens the dashboard
+//      window (DashboardWindow.cs: native, WebView2 for old agents, a browser
+//      as the last resort), "Close PC Remote" stops the agent and exits.
+//      Right after a one-click update it opens by itself once.
 //   5. Agent exit code 0 = done (closed, or another PC Remote already runs);
 //      75 = restart asked (dashboard "Mulai ulang", POST /api/restart): start
 //      it again after 2 s; anything else = crash, restart after 5 s (30 s if
@@ -78,6 +80,8 @@ namespace PCRemote
         private const int RestartCode = 75;
         private const int RestartDelayMs = 2000;
         private static volatile int agentPort;
+        private static SynchronizationContext uiContext;
+        private static int updateResultChecked; // 1 once the post-update check ran
 
         [STAThread]
         private static int Main(string[] args)
@@ -143,22 +147,28 @@ namespace PCRemote
 
         private static int RunTray()
         {
-            Icon icon = SystemIcons.Application;
             try
             {
                 string ico = Path.Combine(agentDir, "icon.ico");
                 if (File.Exists(ico))
                 {
-                    icon = new Icon(ico);
+                    appIcon = new Icon(ico);
                     // Big logo for notifications (the .ico carries 16..256 px).
                     balloonIcon = new Icon(ico, 64, 64);
                 }
+                trayWhite = LoadIcon("tray-white.ico");
+                trayBlack = LoadIcon("tray-black.ico");
             }
             catch { }
 
             NotifyIcon tray = new NotifyIcon();
             tray.Text = Title;
-            tray.Icon = icon;
+            tray.Icon = TrayGlyph();
+            // Taskbar switched between light and dark: swap the cursor colour.
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged += delegate(object s, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+            {
+                if (e.Category == Microsoft.Win32.UserPreferenceCategory.General) tray.Icon = TrayGlyph();
+            };
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Open dashboard", null, delegate { OpenDashboard(); });
             menu.Items.Add("Restart agent", null, delegate { RequestRestart(); });
@@ -172,6 +182,9 @@ namespace PCRemote
             tray.BalloonTipClicked += delegate { OpenDashboard(); };
             tray.Visible = true;
             trayIcon = tray;
+            // Posts back to this (UI) thread. WinForms installs one with the
+            // first Control (the menu); a plain context would post to the pool.
+            uiContext = SynchronizationContext.Current as WindowsFormsSynchronizationContext ?? new WindowsFormsSynchronizationContext();
 
             System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
             timer.Interval = 400;
@@ -276,6 +289,33 @@ namespace PCRemote
         private const int NIIF_USER = 0x4;
         private const int NIIF_LARGE_ICON = 0x20;
         private static Icon balloonIcon;
+        private static Icon appIcon;
+        private static Icon trayWhite;
+        private static Icon trayBlack;
+
+        private static Icon LoadIcon(string name)
+        {
+            string p = Path.Combine(agentDir, name);
+            return File.Exists(p) ? new Icon(p, SystemInformation.SmallIconSize) : null;
+        }
+
+        /// Tray icon = the cursor alone: white on a dark taskbar, black on a
+        /// light one (SystemUsesLightTheme), the app tile if the glyphs are missing.
+        private static Icon TrayGlyph()
+        {
+            bool light = false;
+            try
+            {
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    object v = k != null ? k.GetValue("SystemUsesLightTheme") : null;
+                    light = v is int && (int)v == 1;
+                }
+            }
+            catch { }
+            Icon glyph = light ? trayBlack : trayWhite;
+            return glyph ?? appIcon ?? SystemIcons.Application;
+        }
 
         private static void Notify(NotifyIcon tray, int ms, string text)
         {
@@ -393,16 +433,58 @@ namespace PCRemote
             if (port == 0) port = DiscoverPort();
             if (port == 0) port = Netstat.FirstPort;
             string url = "http://127.0.0.1:" + port + "/";
-            // Own window (WebView2, DashboardWindow.cs). A browser only when
-            // the WebView2 runtime is missing or refuses to start.
+            // Own window (native, or WebView2 for an old agent; see
+            // DashboardWindow.cs). A browser only when the agent is old and
+            // the WebView2 runtime is missing or refuses to start. The native
+            // window follows agentPort (it changes when the agent restarts)
+            // and uses the port found here while that is not known yet.
+            int found = port;
+            Func<int> livePort = delegate
+            {
+                int p = agentPort;
+                return p != 0 ? p : found;
+            };
             bool shown = false;
             try
             {
-                NotifyIcon tray = trayIcon;
-                shown = DashboardWindow.Show(url, tray != null ? tray.Icon : null, delegate { OpenInBrowser(url); });
+                shown = DashboardWindow.Show(url, appIcon, trayWhite, delegate { OpenInBrowser(url); }, livePort);
             }
             catch { }
             if (!shown) OpenInBrowser(url);
+        }
+
+        // After a one-click update, apply-update.ps1 starts PC Remote again and
+        // the new agent reports the result (updateResult, under 10 minutes old)
+        // in /api/dashboard. Open the dashboard by itself so the owner sees
+        // "diperbarui ke vX" (or the failure). Runs on the finder thread, once
+        // per launcher process (the agent reports a result only once anyway).
+        private static void ShowUpdateResult(int port)
+        {
+            // The agent may still be starting: up to 3 tries, 3 s apart, stop at
+            // the first body that parses (updateResult set or not).
+            DashState state = null;
+            for (int attempt = 0; attempt < 3 && state == null && !stopping; attempt++)
+            {
+                if (attempt > 0) Thread.Sleep(3000);
+                try
+                {
+                    HttpWebRequest req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/api/dashboard");
+                    req.Proxy = null;
+                    req.Timeout = 3000;
+                    req.ReadWriteTimeout = 3000;
+                    req.KeepAlive = false;
+                    using (WebResponse res = req.GetResponse())
+                    using (StreamReader reader = new StreamReader(res.GetResponseStream(), Encoding.UTF8))
+                    {
+                        state = DashState.Parse(reader.ReadToEnd()); // null for an old agent (HTML)
+                    }
+                }
+                catch { }
+            }
+            SynchronizationContext ui = uiContext;
+            if (state == null || state.UpdateResult == null || ui == null || stopping) return;
+            try { ui.Post(delegate { OpenDashboard(); }, null); }
+            catch { }
         }
 
         private static void OpenInBrowser(string url)
@@ -451,7 +533,12 @@ namespace PCRemote
                     for (int i = 0; i < 120 && !stopping && !HasExited(p) && agentPort == 0; i++)
                     {
                         int port = DiscoverPort();
-                        if (port != 0) { agentPort = port; break; }
+                        if (port != 0)
+                        {
+                            agentPort = port;
+                            if (Interlocked.Exchange(ref updateResultChecked, 1) == 0) ShowUpdateResult(port);
+                            break;
+                        }
                         Thread.Sleep(500);
                     }
                 });

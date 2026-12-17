@@ -48,7 +48,7 @@ export default function DevicesScreen({ onBack, onConnected, onLoggedOut }) {
         <Text style={panelStyles.sectionTitle}>PC sekarang</Text>
         <View style={styles.pcRow}>
           <Pulse on={!st.connected && st.status === "reconnecting"} min={0.35}>
-            <Text style={[styles.dot, { color: st.connected ? COLORS.ok : st.status === "reconnecting" ? "#facc15" : COLORS.muted }]}>●</Text>
+            <Text style={[styles.dot, { color: st.connected ? COLORS.ok : st.status === "reconnecting" ? COLORS.warn : COLORS.muted }]}>●</Text>
           </Pulse>
           <View style={{ flex: 1 }}>
             <Text style={styles.pcName}>{st.pcName || (st.code ? "PC" : "Belum ada PC")}</Text>
@@ -106,18 +106,18 @@ const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: COLORS.bg },
   root: { padding: 16, paddingTop: 44, gap: 14 },
   head: { flexDirection: "row", alignItems: "center", gap: 14 },
-  backBtn: { backgroundColor: COLORS.chip, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 16 },
-  back: { color: COLORS.accent, fontWeight: "800", fontSize: 16 },
+  backBtn: { backgroundColor: COLORS.chip, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 16 },
+  back: { color: COLORS.text, fontWeight: "800", fontSize: 16 },
   title: { color: COLORS.text, fontSize: 22, fontWeight: "800" },
-  card: { backgroundColor: COLORS.card, borderRadius: 14, padding: 14, gap: 8 },
+  card: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, padding: 13, gap: 8 },
   pcRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   dot: { fontSize: 14 },
   pcName: { color: COLORS.text, fontWeight: "800", fontSize: 16 },
   meta: { color: COLORS.muted, fontSize: 12 },
   row: { flexDirection: "row", gap: 10, flexWrap: "wrap" },
-  btn: { flexGrow: 1, alignItems: "center", backgroundColor: COLORS.chip, borderRadius: 12, paddingVertical: 14, paddingHorizontal: 18 },
+  btn: { flexGrow: 1, alignItems: "center", backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, paddingVertical: 14, paddingHorizontal: 18 },
   btnText: { color: COLORS.text, fontWeight: "800", fontSize: 15 },
-  btnDanger: { borderWidth: 1, borderColor: "#7f1d1d", backgroundColor: "transparent" },
+  btnDanger: { backgroundColor: "transparent" },
   btnDangerText: { color: COLORS.danger, fontWeight: "800", fontSize: 15 },
-  small: { color: "#6e6e73", fontSize: 11 },
+  small: { color: COLORS.dim, fontSize: 11 },
 });

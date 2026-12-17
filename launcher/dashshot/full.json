@@ -1,0 +1,150 @@
+{
+ "name": "DESKTOP-7Q2K",
+ "code": "K7Q2 9XMD",
+ "codeRaw": "K7Q29XMD",
+ "ip": "192.168.1.20",
+ "monitors": 2,
+ "version": "v1.6.10",
+ "checkText": "Versi v1.6.10 · v1.7.0 tersedia",
+ "restartSupported": true,
+ "lan": true,
+ "internet": true,
+ "now": 1796625000000,
+ "phones": [
+  {
+   "id": "p1",
+   "name": "Galaxy S23",
+   "model": "SM-S911B",
+   "os": "Android 14",
+   "app": "1.6.10",
+   "link": "wifi",
+   "ip": "192.168.1.31",
+   "since": 1796624280000
+  },
+  {
+   "id": "p2",
+   "name": "Redmi Note 13",
+   "model": "23129RAA4G",
+   "os": "Android 15",
+   "app": "1.6.10",
+   "link": "internet",
+   "ip": "36.72.10.4",
+   "since": 1796624820000
+  }
+ ],
+ "recent": [
+  {
+   "id": "r1",
+   "name": "Pixel 7",
+   "model": "Pixel 7",
+   "os": "Android 14",
+   "app": "1.6.9",
+   "lastLink": "wifi",
+   "lastSeen": 1796617800000,
+   "blocked": false,
+   "lastIp": "192.168.1.40"
+  },
+  {
+   "id": "r2",
+   "name": "Tablet Adik",
+   "model": "SM-X200",
+   "os": "Android 13",
+   "app": "1.6.5",
+   "lastLink": "internet",
+   "lastSeen": 1796365800000,
+   "blocked": true
+  },
+  {
+   "id": "r3",
+   "name": "iPhone Kantor",
+   "model": "",
+   "os": "",
+   "app": "",
+   "lastLink": "usb",
+   "lastSeen": 1796623500000,
+   "blocked": false
+  }
+ ],
+ "log": [
+  {
+   "ts": 1796624940000,
+   "kind": "ok",
+   "text": "Galaxy S23 terhubung lewat Wi-Fi"
+  },
+  {
+   "ts": 1796624507000,
+   "kind": "ok",
+   "text": "Redmi Note 13 terhubung lewat internet"
+  },
+  {
+   "ts": 1796624074000,
+   "kind": "info",
+   "text": "Tunnel internet siap"
+  },
+  {
+   "ts": 1796623641000,
+   "kind": "warn",
+   "text": "Redmi Note 13 putus, menyambung ulang…"
+  },
+  {
+   "ts": 1796623208000,
+   "kind": "info",
+   "text": "Agent mulai · port 8765"
+  },
+  {
+   "ts": 1796622775000,
+   "kind": "warn",
+   "text": "Tablet Adik diblokir"
+  },
+  {
+   "ts": 1796622342000,
+   "kind": "info",
+   "text": "Mulai otomatis dinyalakan"
+  },
+  {
+   "ts": 1796621909000,
+   "kind": "ok",
+   "text": "Pixel 7 terhubung lewat Wi-Fi"
+  },
+  {
+   "ts": 1796621476000,
+   "kind": "warn",
+   "text": "Pixel 7 diputus dari dashboard"
+  },
+  {
+   "ts": 1796621043000,
+   "kind": "info",
+   "text": "Tablet Adik dihapus dari daftar"
+  },
+  {
+   "ts": 1796620610000,
+   "kind": "ok",
+   "text": "iPhone Kantor terhubung lewat USB"
+  },
+  {
+   "ts": 1796620177000,
+   "kind": "info",
+   "text": "Kode pairing dibuat"
+  }
+ ],
+ "autostart": {
+  "available": true,
+  "on": true,
+  "reason": "",
+  "note": "Berjalan saat masuk Windows (Task Scheduler)."
+ },
+ "update": {
+  "tag": "v1.7.0",
+  "url": "https://github.com/rfibyzan/PCRemote/releases/tag/v1.7.0",
+  "size": 25165824
+ },
+ "updateResult": null,
+ "qr": {
+  "size": 33,
+  "modules": "111111100110111101101110001111111100000101001100111011000001000001101110101001101101111110101011101101110101011101011100010001011101101110100101101110000000101011101100000100101001100100000101000001111111101010101010101010101111111000000001000110110111010000000000100000101110001000111010111001110100111010000111011000001000110100011010101110111001000010101101010000000001010110010110100110101110111111110100110000111101110110010001011001111100000110001101001101100001110000010110010001010010010011010001001011011101011011001001100010110111010110000000000010000100010000011010010111011011100101010111110110100011111011010001010110000011010011000000001000111111101111100001011100000101101110010110010010011000000111100101010010100011100011100001001010001010010100011000101110110100010001100101111100111111011001001000111111011000000001010011010110000100011101111111100100100110101101101011110100000100101101000000010100011101101110100111000100111100111110011101110100101010000000111000011110101110100001000110000000010011011100000100011010010000000110101100111111101111001110111001000010110"
+ },
+ "credit": {
+  "text": "PC Remote di GitHub",
+  "url": "https://github.com/rfibyzan/PCRemote"
+ }
+}

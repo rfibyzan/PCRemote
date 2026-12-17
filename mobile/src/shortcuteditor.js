@@ -114,14 +114,14 @@ export default function ShortcutEditor({ visible, initial, onSave, onDelete, onC
           <View style={[styles.row, styles.actions]}>
             {canDelete ? (
               <PressScale onPress={visible ? onDelete : del} style={[styles.btn, styles.danger]}>
-                <Text style={styles.btnText}>Hapus</Text>
+                <Text style={[styles.btnText, styles.dangerText]}>Hapus</Text>
               </PressScale>
             ) : null}
             <PressScale disabled={!ready} onPress={() => send(msg.combo(comboKeys(draft)))} style={[styles.btn, !ready && styles.off]}>
               <Text style={styles.btnText}>Tes kirim</Text>
             </PressScale>
             <PressScale disabled={!ready} onPress={() => onSave(draft)} style={[styles.btn, styles.primary, !ready && styles.off]}>
-              <Text style={styles.btnText}>Simpan</Text>
+              <Text style={[styles.btnText, styles.primaryText]}>Simpan</Text>
             </PressScale>
           </View>
           <Text style={styles.note}>Tersimpan di HP dan di PC (agent baru), jadi kembali setelah instal ulang.</Text>
@@ -134,7 +134,7 @@ export default function ShortcutEditor({ visible, initial, onSave, onDelete, onC
 const styles = StyleSheet.create({
   dim: { ...StyleSheet.absoluteFillObject },
   sheetWrap: { flex: 1, justifyContent: "flex-end" },
-  sheet: { backgroundColor: COLORS.card, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 16, paddingTop: 10, gap: 6 },
+  sheet: { backgroundColor: COLORS.card, borderTopLeftRadius: 22, borderTopRightRadius: 22, borderTopWidth: 1, borderTopColor: COLORS.line, borderLeftWidth: 1, borderLeftColor: COLORS.line, borderRightWidth: 1, borderRightColor: COLORS.line, paddingHorizontal: 15, paddingTop: 9, gap: 6 },
   grab: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: COLORS.line, marginBottom: 6 },
   title: { color: COLORS.text, fontSize: 18, fontWeight: "800", marginBottom: 2 },
   label: { color: COLORS.muted, fontSize: 11, fontWeight: "800", letterSpacing: 0.4, marginTop: 8, marginBottom: 2 },
@@ -142,7 +142,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: 6 },
   mod: { flex: 1, height: 40, borderRadius: 10, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
   modText: { color: COLORS.muted, fontWeight: "800" },
-  on: { backgroundColor: COLORS.fill },
+  on: { backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.muted },
   onText: { color: COLORS.text },
   pages: { flexDirection: "row", gap: KEY_GAP },
   pageTab: { flex: 1, minWidth: 0, height: 32, borderRadius: 8, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
@@ -154,13 +154,15 @@ const styles = StyleSheet.create({
   previewRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 10 },
   previewLabel: { color: COLORS.muted, fontSize: 11, fontWeight: "800", letterSpacing: 0.4 },
   previewBox: { flex: 1, height: 40, borderRadius: 10, backgroundColor: COLORS.bg, borderWidth: StyleSheet.hairlineWidth, borderColor: COLORS.line, justifyContent: "center", paddingHorizontal: 12 },
-  preview: { color: COLORS.accent, fontWeight: "800", fontSize: 15 },
+  preview: { color: COLORS.text, fontWeight: "800", fontSize: 15 },
   previewEmpty: { color: COLORS.muted, fontWeight: "600", fontSize: 13 },
   actions: { marginTop: 10 },
   btn: { flex: 1, height: 44, borderRadius: 12, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
   primary: { backgroundColor: COLORS.fill },
-  danger: { backgroundColor: "#7f1d1d" },
+  danger: { backgroundColor: COLORS.dangerBg },
+  dangerText: { color: COLORS.onDanger },
   off: { opacity: 0.4 },
   btnText: { color: COLORS.text, fontWeight: "800" },
+  primaryText: { color: COLORS.onFill },
   note: { color: COLORS.muted, fontSize: 11, textAlign: "center", marginTop: 4 },
 });

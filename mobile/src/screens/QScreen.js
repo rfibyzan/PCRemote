@@ -69,13 +69,13 @@ export default function QScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.bg, padding: 16, gap: 8 },
   title: { color: COLORS.text, fontSize: 18, fontWeight: "800", marginBottom: 4 },
-  preset: { backgroundColor: COLORS.card, borderRadius: 12, padding: 14 },
-  presetActive: { backgroundColor: "#5e5ce6" },
+  preset: { backgroundColor: "transparent", borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, padding: 13 },
+  presetActive: { backgroundColor: COLORS.chip },
   presetText: { color: COLORS.muted, fontWeight: "700", textTransform: "capitalize" },
   presetTextActive: { color: COLORS.text },
-  stepRow: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: COLORS.card, borderRadius: 12, padding: 10 },
+  stepRow: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, padding: 9 },
   stepLabel: { color: COLORS.text, flex: 1, fontWeight: "700" },
   stepBtn: { backgroundColor: COLORS.chip, borderRadius: 10, width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   stepBtnText: { color: COLORS.text, fontSize: 20, fontWeight: "800" },
-  stepValue: { color: COLORS.accent, width: 40, textAlign: "center", fontWeight: "800" },
+  stepValue: { color: COLORS.text, width: 40, textAlign: "center", fontWeight: "800" },
 });

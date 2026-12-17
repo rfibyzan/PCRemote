@@ -31,12 +31,19 @@ export function fitCanvas(vw, vh, aspect) {
   return { bw, bh, ox: (w - bw) / 2, oy: (h - bh) / 2 };
 }
 
-/** Largest translation that still keeps the canvas covering the view. */
+/**
+ * Largest translation. At Fit the canvas stays centred. Zoomed in, a canvas
+ * edge may come as far as the view centre, so a corner (tray, Start, a
+ * close button) can sit mid-view instead of pinned under the viewer's
+ * overlays; beyond the monitor the view is black. The extra reach grows in
+ * over the first 0.5x of zoom, so a slight zoom barely loosens the edges.
+ */
 export function maxPan(s, bw, bh, vw, vh) {
   "worklet";
+  const k = Math.max(0, Math.min(1, (s - 1) / 0.5));
   return {
-    mx: Math.max(0, (s * bw - vw) / 2),
-    my: Math.max(0, (s * bh - vh) / 2),
+    mx: Math.max(0, (s * bw - vw) / 2, (k * s * bw) / 2),
+    my: Math.max(0, (s * bh - vh) / 2, (k * s * bh) / 2),
   };
 }
 
@@ -117,6 +124,38 @@ export function visibleRect(cam, fit, vw, vh) {
   const x1 = Math.max(0, Math.min(1, b.x));
   const y1 = Math.max(0, Math.min(1, b.y));
   return { x: x0, y: y0, w: Math.max(0.001, x1 - x0), h: Math.max(0.001, y1 - y0) };
+}
+
+/**
+ * PC cursor dot inside the minimap (w x h px): {x, y}, or null when the
+ * cursor is unknown (-1), on another monitor (outside 0..1) or the minimap
+ * is not measured yet.
+ */
+export function miniCursor(cx, cy, w, h) {
+  "worklet";
+  if (!(w > 0 && h > 0)) return null;
+  if (!(cx >= 0 && cx <= 1 && cy >= 0 && cy <= 1)) return null;
+  return { x: cx * w, y: cy * h };
+}
+
+/**
+ * Edge arrow for a cursor outside the zoomed view. (px, py) = cursor in view
+ * px (monitorToView). Null while it is within `margin` px of the view (the
+ * ring still shows there). Otherwise the arrow centre, on the view rect
+ * inset by `inset` along the line from the view centre to the cursor, and
+ * angle = direction to the cursor in degrees (0 = right, 90 = down).
+ */
+export function cursorHint(px, py, vw, vh, inset, margin) {
+  "worklet";
+  if (px >= -margin && px <= vw + margin && py >= -margin && py <= vh + margin) return null;
+  const cx = vw / 2;
+  const cy = vh / 2;
+  const dx = px - cx;
+  const dy = py - cy;
+  const hx = Math.max(0, cx - inset);
+  const hy = Math.max(0, cy - inset);
+  const k = Math.min(dx ? hx / Math.abs(dx) : Infinity, dy ? hy / Math.abs(dy) : Infinity);
+  return { x: cx + dx * k, y: cy + dy * k, angle: (Math.atan2(dy, dx) * 180) / Math.PI };
 }
 
 /** Camera that shows monitor point (cx, cy) at the view centre at scale s. */

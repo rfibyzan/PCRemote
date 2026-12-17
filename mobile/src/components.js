@@ -4,22 +4,26 @@ import { Image, StyleSheet, View } from "react-native";
 import { PressScale } from "./motion";
 import Text from "./AppText";
 import { useFocusEffect } from "expo-router";
-import { bytesToBase64 } from "./protocol";
+import { frameUri } from "./framefiles";
 import { releaseScreenHandler, setScreenHandler } from "./connection";
 import { trackDropped, trackReceived } from "./cursor";
 
-// Neutral greys + one indigo accent (Sill-style, 2026-10-15).
+// shadcn zinc dark, 2026-12-06. fill = the single primary action (text/icons use onFill).
 export const COLORS = {
-  bg: "#0b0b0d",
-  card: "#1c1c1f",
-  chip: "#2c2c30",
-  fill: "#5e5ce6", // selected button / primary action background
-  line: "#3a3a3e",
-  accent: "#a5a1ff",
-  text: "#f2f2f5",
-  muted: "#8e8e93",
-  ok: "#34c759",
-  danger: "#f87171",
+  bg: "#09090b",
+  card: "#09090b",
+  chip: "#27272a",
+  line: "#27272a",
+  fill: "#fafafa",
+  onFill: "#18181b",
+  text: "#fafafa",
+  muted: "#a1a1aa",
+  dim: "#71717a",
+  ok: "#22c55e",
+  warn: "#facc15",
+  danger: "#ef4444",
+  dangerBg: "#7f1d1d",
+  onDanger: "#fafafa",
 };
 
 /** Source selector: All | 1..n (primary marked *) | Cam.
@@ -79,6 +83,17 @@ function _monKeyOf(frame) {
 
 const _lastFullByMon = {};
 const FULL_CROP = { x: 0, y: 0, w: 1, h: 1 };
+// URIs each mounted ScreenView currently shows ([slot0, slot1, overview]).
+const _liveViews = new Set();
+
+/** Frame file still referenced somewhere -> framefiles must keep it. */
+function _isHeld(uri) {
+  if (_lastAny?.uri === uri) return true;
+  for (const k in _lastByMon) if (_lastByMon[k]?.uri === uri) return true;
+  for (const k in _lastFullByMon) if (_lastFullByMon[k] === uri) return true;
+  for (const ref of _liveViews) if (ref.current.includes(uri)) return true;
+  return false;
+}
 
 function _isFull(c) {
   return !c || (c.w >= 0.995 && c.h >= 0.995);
@@ -160,7 +175,7 @@ function ScreenViewImpl({ style, imageStyle, onFrame, monKey, placed = false, re
       }
       let next;
       try {
-        next = `data:image/jpeg;base64,${bytesToBase64(frame.jpeg)}`;
+        next = frameUri(frame.jpeg, _isHeld);
       } catch {
         return; // keep last valid frame
       }
@@ -203,6 +218,13 @@ function ScreenViewImpl({ style, imageStyle, onFrame, monKey, placed = false, re
       });
     };
   }
+
+  const liveRef = useRef([]);
+  liveRef.current = [uris[0], uris[1], overview];
+  useEffect(() => {
+    _liveViews.add(liveRef);
+    return () => _liveViews.delete(liveRef);
+  }, []);
 
   useEffect(() => {
     setScreenHandler(handlerRef.current);
@@ -337,8 +359,8 @@ export const ScreenView = React.memo(ScreenViewImpl);
 const styles = StyleSheet.create({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6, padding: 8 },
   chipsRow: { flexWrap: "nowrap", padding: 0 },
-  chip: { backgroundColor: COLORS.chip, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 8 },
-  chipActive: { backgroundColor: "#5e5ce6" },
+  chip: { backgroundColor: "transparent", borderRadius: 999, paddingVertical: 5, paddingHorizontal: 8 },
+  chipActive: { backgroundColor: COLORS.chip },
   chipText: { color: COLORS.muted, fontSize: 12, fontWeight: "700" },
   chipTextActive: { color: COLORS.text },
   canvas: { position: "relative", overflow: "hidden" },

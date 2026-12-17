@@ -3,9 +3,11 @@ import {
   camFor,
   camForRect,
   camToNorm,
+  cursorHint,
   clampCam,
   expandRegion,
   fitCanvas,
+  miniCursor,
   monitorToView,
   normToCam,
   pinchCam,
@@ -65,9 +67,11 @@ ok(near(under.x, before.x) && near(under.y, before.y), "focal move pans content 
 ok(near(pinchCam(ID, f0, f0, 100, VW, VH).s, 8), "max zoom 8");
 ok(near(pinchCam(ID, f0, f0, 0.1, VW, VH).s, 1), "min zoom 1 (Fit)");
 
-// clamp keeps canvas covering the view
+// zoomed: the canvas edge may reach the view centre (corners can be centred)
 const c = clampCam({ s: 2, tx: 9999, ty: -9999 }, fit.bw, fit.bh, VW, VH);
-ok(near(c.tx, 200) && near(c.ty, -75), "clampCam limits pan to edges");
+ok(near(c.tx, fit.bw) && near(c.ty, -fit.bh), "clampCam lets a zoomed edge reach the view centre");
+const cs = clampCam({ s: 1.1, tx: 9999, ty: 0 }, fit.bw, fit.bh, VW, VH);
+ok(near(cs.tx, Math.max((1.1 * fit.bw - VW) / 2, 0.2 * 1.1 * fit.bw / 2)), "slight zoom: extra reach grows in");
 const c1 = clampCam({ s: 1, tx: 30, ty: 30 }, fit.bw, fit.bh, VW, VH);
 ok(near(c1.tx, 0) && near(c1.ty, 0), "at Fit the canvas is centred");
 
@@ -83,7 +87,7 @@ ok(near(n.z, 4) && near(n.cx, 0.3) && near(n.cy, 0.6), "camFor centres the reque
 const cf2 = normToCam(n, fit, VW, VH);
 ok(near(cf2.tx, cf.tx) && near(cf2.ty, cf.ty), "norm -> cam round trip");
 const edge = camToNorm(camFor(2, 0, 0, fit, VW, VH), fit, VW, VH);
-ok(edge.cx > 0.24 && edge.cy > 0.0, "camFor clamps at monitor corner");
+ok(near(edge.cx, 0) && near(edge.cy, 0), "camFor can centre a monitor corner when zoomed");
 
 // visible rect at 2x around centre
 const v2 = visibleRect(camFor(2, 0.5, 0.5, fit, VW, VH), fit, VW, VH);
@@ -135,6 +139,32 @@ ok(resolveCrop(null, sent).w === 1, "missing header = whole monitor");
   ok(v3.x <= 1e-6 && v3.w >= 0.5 - 1e-6, "portrait view: window width fits");
 }
 
+{
+  // Minimap dot: monitor-normalized cursor -> px inside the minimap.
+  const m = miniCursor(0.5, 0.25, 100, 60);
+  ok(m && near(m.x, 50) && near(m.y, 15), "minimap dot at cursor position");
+  ok(miniCursor(-1, -1, 100, 60) === null, "unknown cursor (-1) has no dot");
+  ok(miniCursor(1.2, 0.5, 100, 60) === null, "cursor on another monitor has no dot");
+  ok(miniCursor(0.5, 0.5, 0, 0) === null, "unmeasured minimap has no dot");
+  const e = miniCursor(1, 1, 100, 60);
+  ok(e && near(e.x, 100) && near(e.y, 60), "cursor at the far corner still shown");
+}
+
+{
+  // Edge arrow: cursor projected to view px; null while it is (nearly) in view.
+  ok(cursorHint(200, 100, 400, 200, 24, 11) === null, "cursor in view: no arrow");
+  ok(cursorHint(-8, 100, 400, 200, 24, 11) === null, "cursor within the ring margin: no arrow");
+  const r = cursorHint(900, 100, 400, 200, 24, 11);
+  ok(r && near(r.x, 376) && near(r.y, 100) && near(r.angle, 0), "cursor far right: arrow on right edge, pointing right");
+  const l = cursorHint(-500, 100, 400, 200, 24, 11);
+  ok(l && near(l.x, 24) && near(Math.abs(l.angle), 180), "cursor far left: arrow on left edge, pointing left");
+  const d = cursorHint(200, 1000, 400, 200, 24, 11);
+  ok(d && near(d.y, 176) && near(d.x, 200) && near(d.angle, 90), "cursor below: arrow on bottom edge, pointing down");
+  const c = cursorHint(1400, -400, 400, 200, 24, 11);
+  ok(c && c.x >= 24 - 1e-6 && c.x <= 376 + 1e-6 && c.y >= 24 - 1e-6 && c.y <= 176 + 1e-6, "diagonal: arrow stays inside the inset box");
+  ok(c && (near(c.x, 376) || near(c.y, 24)), "diagonal: arrow sits on the inset edge");
+  ok(c && c.angle < 0 && c.angle > -90, "diagonal up-right: angle between -90 and 0");
+}
 
 console.log(`${pass}/${pass + fail} passed`);
 if (fail) process.exit(1);
