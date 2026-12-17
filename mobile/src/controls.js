@@ -16,7 +16,7 @@ import { latencyLevel } from "./latency";
 import { registerSetting, settingChanged } from "./settingsync";
 import { useStreamStats } from "./cursor";
 import { diagnoseStream, lagStep, lighterQuality } from "./streamdiag";
-import { BASE_Q, clampFpsStep, clampQStep, fpsValue, qValue, qualityView } from "./videoproto";
+import { BASE_Q, clampFpsStep, clampQStep, fpsValue, isRemote, qValue, qualityView, wireLink } from "./videoproto";
 
 export { diagnoseStream };
 
@@ -93,7 +93,7 @@ export function effectiveFpsValue(q, fpsStep, { remote = false, cropped = false 
 }
 
 export function isRemoteLink(link) {
-  return String(link || "").toLowerCase() === "remote";
+  return isRemote(link);
 }
 
 // Last quality-ack pushed by the agent ({effective, link, cropped}).
@@ -198,7 +198,7 @@ function setQualityNow(q, qs, fs) {
   // can never match reality on a tunnel.
   let link = "";
   try {
-    link = getStatus().link || "";
+    link = wireLink(getStatus().link || "");
   } catch {
     link = "";
   }
@@ -236,8 +236,9 @@ addListener((event) => {
   }
   if (event.t === "hello" || (link && link !== _linkSync.last)) {
     _linkSync.last = link;
+    const wire = wireLink(link);
     try {
-      send(msg.quality(link ? { q: qState.q, qStep: qState.qStep, fpsStep: qState.fpsStep, link } : { q: qState.q, qStep: qState.qStep, fpsStep: qState.fpsStep }));
+      send(msg.quality(wire ? { q: qState.q, qStep: qState.qStep, fpsStep: qState.fpsStep, link: wire } : { q: qState.q, qStep: qState.qStep, fpsStep: qState.fpsStep }));
     } catch {
       // best-effort
     }

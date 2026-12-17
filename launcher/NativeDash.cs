@@ -375,7 +375,7 @@ namespace PCRemote
             copyBtn.Enabled = s.CodeRaw.Length > 0;
             statusValue[0].Set(s.Lan ? (s.Ip.Length > 0 ? "Siap · " + s.Ip : "Siap") : "Belum ada jaringan");
             statusValue[0].Dot = s.Lan ? DashTheme.Green : DashTheme.Yellow;
-            statusValue[1].Set(s.Internet ? "Siap" : "Menyiapkan…");
+            statusValue[1].Set(DashText.InternetText(s.Internet, s.Tunnel));
             statusValue[1].Dot = s.Internet ? DashTheme.Green : DashTheme.Yellow;
             statusValue[2].Set(s.Monitors + " monitor");
             qr.Qr = s.Qr;

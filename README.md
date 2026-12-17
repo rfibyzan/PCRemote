@@ -118,7 +118,11 @@ Preset kualitas: Low 2 Mbps/30 fps/720p, Mid 5 Mbps/30 fps/1080p, High 10 Mbps/6
 
 **Wi-Fi vs data seluler.** Saat satu Wi-Fi dengan PC, aplikasi otomatis memakai jalur lokal (paling cepat).
 Di luar rumah, koneksi lewat tunnel Cloudflare terenkripsi dan dibatasi sekitar 2,5 Mbps.
-Pada beberapa operator, alamat tunnel baru butuh beberapa menit sebelum bisa dijangkau; tunggu sebentar lalu **Coba lagi sekarang**.
+Setelah PC atau agent dimulai ulang, PC mendapat alamat tunnel baru, dan Cloudflare kadang butuh hingga ±10 menit sebelum alamat itu bisa dibuka (dari operator mana pun). Jangan restart PC selama menunggu, karena alamatnya akan berganti lagi; tunggu lalu tekan **Coba lagi sekarang**.
+Dashboard baru menulis Internet **Siap** setelah alamat itu terbukti bisa dibuka dari luar; selama menunggu tertulis **Menunggu Cloudflare…**.
+PC selalu menjaga dua tunnel sekaligus (tunnel cadangan): kalau satu mati, HP langsung pindah ke yang lain tanpa menunggu lagi.
+
+**Tailscale (opsional, gratis).** Kalau PC dan HP sama-sama memasang [Tailscale](https://tailscale.com) dengan akun yang sama, aplikasi juga mencoba alamat Tailscale PC. Alamat itu tidak pernah berubah, jadi HP bisa masuk beberapa detik setelah PC restart tanpa menunggu Cloudflare. Tanpa Tailscale semuanya tetap jalan lewat tunnel. Android hanya mengizinkan satu VPN aktif: selama VPN lain (misalnya Proton VPN) menyala, jalur Tailscale tidak tersedia dan aplikasi memakai tunnel.
 
 ## 8. Mulai otomatis bersama Windows (opsional)
 

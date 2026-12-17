@@ -4,6 +4,7 @@ import {
   REMOTE_KBPS_CAP,
   fmtKbps,
   fpsValue,
+  isRemote,
   isVideoPacket,
   parseVideoPacket,
   qValue,
@@ -12,7 +13,16 @@ import {
   videoFps,
   videoParams,
   videoWidth,
+  wireLink,
 } from "./videoproto.js";
+
+// Tailscale reaches the PC over mobile data: same quota-saving caps as the tunnel.
+assert.equal(isRemote("tailscale"), true);
+assert.equal(isRemote("wifi"), false);
+// The agent only knows remote/wifi/usb (older agents too).
+assert.equal(wireLink("tailscale"), "remote");
+assert.equal(wireLink("wifi"), "wifi");
+assert.equal(wireLink(""), "");
 
 function header({ mon = 0, all = false, w = 1920, h = 1080, cx = 0.5, cy = 0.25, key = false, config = false, seq = 7 }) {
   const b = new Uint8Array(16);

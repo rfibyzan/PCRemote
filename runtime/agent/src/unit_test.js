@@ -7,7 +7,7 @@ import { PORT } from "./fixed.js";
 import { displayCode, loadLock, revokeLock } from "./lock.js";
 import { comboPlan, describeKey, inputStructSize, monitorPoint, screenSize, stickyComboPlan, toVirtualAbs } from "./input.js";
 import { pcKeysFromMobileKey, sameKeySet } from "./keypress.js";
-import { TUNNEL_WARMUP_MS, tunnelBackoffMs, tunnelUnhealthy, wokeFromSleep } from "./keepalive.js";
+import { TUNNEL_WARMUP_MS, orderTunnels, tunnelBackoffMs, tunnelUnhealthy, wokeFromSleep } from "./keepalive.js";
 import { lanAddresses } from "./lan.js";
 import { QUALITY, applyCrop, applyTune, encodeProfile, frameFingerprint, resolveDestWidth } from "./monitors.js";
 import { creditByline, PROJECT_URL } from "./credits.js";
@@ -382,6 +382,18 @@ function testTunnelHealth() {
   pass("tunnel health: warm-up vs dead");
 }
 
+function testTunnelOrder() {
+  // Two tunnels run at once; the phone gets every address, reachable first.
+  const slots = [
+    { url: "wss://a.trycloudflare.com", lastOk: false },
+    { url: "wss://b.trycloudflare.com", lastOk: true },
+    { url: "", lastOk: false },
+  ];
+  assert(orderTunnels(slots).join(",") === "wss://b.trycloudflare.com,wss://a.trycloudflare.com", "reachable first, empty dropped");
+  assert(orderTunnels([{ url: "", lastOk: false }]).length === 0, "no address yet");
+  pass("tunnel order: reachable spare first");
+}
+
 function testLanAddresses() {
   const nets = {
     eth: [
@@ -454,6 +466,7 @@ try {
   testWebcamParse();
   testKeepalive();
   testTunnelHealth();
+  testTunnelOrder();
   testLanAddresses();
   testLock();
 } catch (err) {

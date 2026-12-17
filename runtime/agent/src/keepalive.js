@@ -18,6 +18,12 @@ export function tunnelUnhealthy({ fails, everOk, ageMs }) {
   return everOk || ageMs >= TUNNEL_WARMUP_MS;
 }
 
+/** Every tunnel address for the phone, the ones that answered last first. */
+export function orderTunnels(slots) {
+  const withUrl = (slots || []).filter((s) => s && s.url);
+  return [...withUrl.filter((s) => s.lastOk), ...withUrl.filter((s) => !s.lastOk)].map((s) => s.url);
+}
+
 export async function probeTunnel(wssUrl, timeoutMs = 8000) {
   const httpsUrl = String(wssUrl || "").replace(/^wss:/i, "https:").replace(/\/$/, "");
   if (!httpsUrl.startsWith("https://")) return false;

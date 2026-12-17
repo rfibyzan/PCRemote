@@ -93,8 +93,15 @@ export function videoFps(q, fpsStep) {
 export function videoWidth(kbps) {
   return kbps < HD_KBPS ? 1280 : 1920;
 }
+/** Over mobile data (tunnel or Tailscale): quota-saving caps. */
 export function isRemote(link) {
-  return String(link || "").toLowerCase() === "remote";
+  const l = String(link || "").toLowerCase();
+  return l === "remote" || l === "tailscale";
+}
+
+/** The link name sent to the agent, which knows only remote/wifi/usb. */
+export function wireLink(link) {
+  return String(link || "").toLowerCase() === "tailscale" ? "remote" : link || "";
 }
 
 /** {q, qStep, fpsStep} + link -> {fps, kbps, width} for {t:"video"}. */

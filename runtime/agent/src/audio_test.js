@@ -11,6 +11,7 @@ assert.equal(h.readUInt16LE(6), 20);
 assert.equal(audioKbps([]), 0);
 assert.equal(audioKbps(["wifi", "usb"]), 96);
 assert.equal(audioKbps(["wifi", "internet"]), 48, "any tunnel phone -> small bitrate");
+assert.equal(audioKbps(["wifi", "tailscale"]), 48, "Tailscale is mobile data too");
 
 assert.equal(parseFmtLine("fmt 48000"), 48000);
 assert.equal(parseFmtLine("fmt 44100\r"), 44100);

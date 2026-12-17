@@ -28,7 +28,7 @@ namespace PCRemote
         private const string Full = "{"
             + "\"name\":\"PC Rafi\",\"code\":\"123 456\",\"codeRaw\":\"123456\",\"ip\":\"192.168.1.2\","
             + "\"monitors\":2,\"version\":\"1.6.10\",\"checkText\":\"Terbaru\",\"restartSupported\":true,"
-            + "\"lan\":true,\"internet\":false,\"now\":1796600000000,"
+            + "\"lan\":true,\"internet\":false,\"tunnel\":true,\"now\":1796600000000,"
             + "\"phones\":["
             + "{\"id\":\"a\",\"name\":\"Galaxy S23\",\"model\":\"SM-S911B\",\"os\":\"Android 14\",\"app\":\"1.6.10\",\"link\":\"wifi\",\"ip\":\"192.168.1.5\",\"since\":1796599280000},"
             + "{\"id\":\"b\",\"name\":\"Pixel\",\"model\":\"\",\"os\":\"\",\"app\":\"\",\"link\":\"internet\",\"ip\":\"1.2.3.4\",\"since\":1796599000000}],"
@@ -72,6 +72,7 @@ namespace PCRemote
                 Eq(s.CheckText, "Terbaru", "CheckText");
                 Check(s.RestartSupported, "RestartSupported");
                 Check(s.Lan && !s.Internet, "Lan/Internet");
+                Check(s.Tunnel, "Tunnel");
                 Check(s.Now == 1796600000000L, "Now long");
                 Check(s.Phones.Count == 2, "Phones count");
                 Eq(s.Phones[0].Name, "Galaxy S23", "Phone0 name");
@@ -146,6 +147,10 @@ namespace PCRemote
             Eq(DashText.LinkLabel("wifi"), "Wi-Fi", "LinkLabel wifi");
             Eq(DashText.LinkLabel("internet"), "Internet", "LinkLabel internet");
             Eq(DashText.LinkLabel("usb"), "USB", "LinkLabel usb");
+            Eq(DashText.LinkLabel("tailscale"), "Tailscale", "LinkLabel tailscale");
+            Eq(DashText.InternetText(true, true), "Siap", "InternetText reachable");
+            Eq(DashText.InternetText(false, true), "Menunggu Cloudflare…", "InternetText waiting");
+            Eq(DashText.InternetText(false, false), "Menyiapkan…", "InternetText starting");
             Eq(DashText.LinkLabel("zzz"), "zzz", "LinkLabel other");
             Eq(DashText.LinkLabel(""), "?", "LinkLabel empty");
 

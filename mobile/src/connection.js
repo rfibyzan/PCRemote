@@ -14,7 +14,17 @@ import { AppState } from "react-native";
 import { createConnLog, formatLog } from "./connlog";
 import { getDeviceInfo } from "./deviceinfo";
 import { newestAnnounce, parseRecent, removeRecent, upsertRecent } from "./recent";
-import { AUTH_TIMEOUT_MS, LAN_WATCH_MS, backoffDelay, lanCandidates, openTimeoutFor, shouldRediscover } from "./reconnectmath";
+import {
+  AUTH_TIMEOUT_MS,
+  LAN_WATCH_MS,
+  announceTunnels,
+  backoffDelay,
+  lanCandidates,
+  linkForUrl,
+  openTimeoutFor,
+  shouldRediscover,
+  tailscaleCandidates,
+} from "./reconnectmath";
 import { parseVideoPacket } from "./videoproto";
 import { isAudioPacket, parseAudioPacket } from "./audioproto";
 import { RTT_PROBE_MS, rttFromPong, smoothRtt } from "./latency";
@@ -346,13 +356,7 @@ function handleBinaryMessage(data) {
   }
 }
 
-function detectLink(wsUrl) {
-  const u = String(wsUrl || "");
-  if (/trycloudflare|ngrok|cfargotunnel|\.pages\.dev/i.test(u)) return "remote";
-  if (/^wss:\/\//i.test(u)) return "remote";
-  if (/^ws:\/\/127\.|^ws:\/\/localhost/i.test(u)) return "usb";
-  return "wifi";
-}
+const detectLink = linkForUrl;
 
 // Short host for status lines so the user can compare with the PC
 // (tunnel hostname or LAN ip), never the full URL with ports.
@@ -519,7 +523,7 @@ function attachSocket(ws, url, gen, alreadyOpen) {
  * address fails auth and is ignored. */
 function startLanWatch() {
   stopLanWatch();
-  if (state.link !== "remote") return;
+  if (state.link !== "remote" && state.link !== "tailscale") return;
   state._lanTimer = setInterval(() => {
     tryLanHandover("timer");
   }, LAN_WATCH_MS);
@@ -539,22 +543,35 @@ function stopLanWatch() {
 }
 
 async function tryLanHandover(why) {
-  if (!state.connected || state.link !== "remote" || state._handover || !state.code) return;
-  const candidates = lanCandidates({ hello: state.hello, lastHosts: state.lastHosts, defaultPort: DEFAULT_PORT });
-  if (!candidates.length) return;
+  const from = state.link;
+  if (!state.connected || (from !== "remote" && from !== "tailscale") || state._handover || !state.code) return;
+  const opts = { hello: state.hello, lastHosts: state.lastHosts, defaultPort: DEFAULT_PORT };
+  // Home Wi-Fi first. From the tunnel, Tailscale comes next: a fixed address
+  // that does not depend on Cloudflare.
+  const stages = [["Wi-Fi rumah", lanCandidates(opts)]];
+  if (from === "remote") stages.push(["Tailscale", tailscaleCandidates(opts)]);
+  if (!stages.some(([, c]) => c.length)) return;
+  const fromName = from === "remote" ? "tunnel" : "Tailscale";
+  let label = "";
   state._handover = true;
   const fromUrl = state.url;
   const gen = state._connectGen;
   try {
-    let http;
-    try {
-      http = await firstOk(candidates.map((h) => checkHealth(h, 1500).then(() => h)));
-    } catch {
-      return; // not home yet: stay quietly on the tunnel
+    let http = "";
+    for (const [name, candidates] of stages) {
+      if (!candidates.length) continue;
+      try {
+        http = await firstOk(candidates.map((h) => checkHealth(h, 1500).then(() => h)));
+        label = name;
+        break;
+      } catch {
+        // not reachable from here: try the next path
+      }
     }
+    if (!http) return; // stay quietly where we are
     if (!state.connected || state._connectGen !== gen || state.url !== fromUrl) return;
     const lanUrl = httpToWs(http);
-    log(`Wi-Fi rumah terdeteksi (${shortHost(lanUrl)}${why === "resume" ? ", app aktif lagi" : ""}), pindah dari tunnel…`);
+    log(`${label} terdeteksi (${shortHost(lanUrl)}${why === "resume" ? ", app aktif lagi" : ""}), pindah dari ${fromName}…`);
     const { ws, hello } = await openAuthed(lanUrl, 6000);
     if (!state.connected || state._connectGen !== gen || state.url !== fromUrl) {
       try {
@@ -566,7 +583,7 @@ async function tryLanHandover(why) {
     }
     adoptSocket(ws, lanUrl, hello);
   } catch (e) {
-    log(`Pindah ke Wi-Fi batal: ${String(e?.message || e)} — tetap via tunnel.`, "warn");
+    log(`Pindah ke ${label || "jalur lain"} batal: ${String(e?.message || e)} — tetap via ${fromName}.`, "warn");
   } finally {
     state._handover = false;
   }
@@ -647,7 +664,7 @@ function adoptSocket(ws, url, hello) {
   } catch {
     // already gone
   }
-  log(`Pindah ke Wi-Fi ${shortHost(url)} selesai.`, "ok");
+  log(`Pindah ke ${state.link === "tailscale" ? "Tailscale" : "Wi-Fi"} ${shortHost(url)} selesai.`, "ok");
   handleTextMessage(JSON.stringify(hello));
 }
 
@@ -1021,22 +1038,24 @@ export async function findPC(onProgress, opts = {}) {
     }
   }
 
-  if (ann.tunnel) {
-    const host = shortHost(ann.tunnel);
+  // Agent ≥ 1.7.0 keeps two tunnels (one spare): try them all at once.
+  const tunnels = announceTunnels(ann);
+  if (tunnels.length) {
+    const hosts = tunnels.map(shortHost).join(", ");
     for (let i = 1; i <= 2; i += 1) {
       throwIfCancelled();
-      progress("probing-candidate", `Uji tunnel ${host}${i > 1 ? " (ulang)" : ""}…`);
+      progress("probing-candidate", `Uji tunnel ${hosts}${i > 1 ? " (ulang)" : ""}…`);
       try {
-        await checkHealth(wsToHttp(ann.tunnel).replace(/\/$/, ""), 7000);
-        progress("probing-candidate", `Tunnel OK (${took()})`);
-        return ann.tunnel;
+        const ok = await firstOk(tunnels.map((t) => checkHealth(wsToHttp(t).replace(/\/$/, ""), 7000).then(() => t)));
+        progress("probing-candidate", `Tunnel OK ${shortHost(ok)} (${took()})`);
+        return ok;
       } catch (e) {
         progress("probing-candidate", `Tunnel belum menjawab: ${String(e?.name === "AbortError" ? "timeout 7 dtk" : e?.message || e)}`);
       }
     }
     // The ws upgrade can still work when /health is slow at the edge.
     progress("probing-candidate", "Coba langsung WebSocket ke tunnel…");
-    return ann.tunnel;
+    return tunnels[0];
   }
 
   progress("failed", "Internet PC belum siap (tunnel belum ada) dan LAN tidak terjangkau. Sambungkan HP ke Wi-Fi yang sama atau tunggu Internet 'ready' di PC.");
