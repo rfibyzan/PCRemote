@@ -43,7 +43,7 @@ import { WINDOW_ACTIONS } from "./windowmath.js";
 import { windowThumbs } from "./thumbs.js";
 import { listApps, openApp, warmApps } from "./apps.js";
 import { createSettingsStore } from "./settings.js";
-import { probeTunnel, wokeFromSleep } from "./keepalive.js";
+import { probeTunnel, tunnelUnhealthy, wokeFromSleep } from "./keepalive.js";
 import { ensureWebcam, latestCamFrame, stopWebcam, webcamStatus } from "./webcam.js";
 import { createGamepadSession } from "./gamepad.js";
 import { createVideoManager } from "./video.js";
@@ -1678,6 +1678,8 @@ async function main() {
     if (next === state.tunnel) return;
     state.tunnel = next;
     tunnelReadyAt = next ? Date.now() : 0;
+    tunnelEverOk = false;
+    tunnelFails = 0;
     if (next) console.log("Internet: ready");
     else console.warn("Internet: down");
     state.lastAnnounceSig = "";
@@ -1689,6 +1691,7 @@ async function main() {
   let lastBeat = Date.now();
   let tunnelFails = 0;
   let tunnelReadyAt = 0;
+  let tunnelEverOk = false; // this tunnel answered at least once
   const watchdog = setInterval(async () => {
     const now = Date.now();
     if (wokeFromSleep(lastBeat, now)) {
@@ -1699,11 +1702,17 @@ async function main() {
     lastBeat = now;
     state.lan = lanAddresses();
     if (state.tunnel && Date.now() - tunnelReadyAt > 20_000) {
-      const ok = await probeTunnel(state.tunnel);
-      if (ok) tunnelFails = 0;
-      else {
+      const probed = state.tunnel;
+      const ok = await probeTunnel(probed);
+      if (probed !== state.tunnel) {
+        // replaced while the probe ran: the result is about the old one
+      } else if (ok) {
+        if (!tunnelEverOk) console.log("Internet: reachable from outside");
+        tunnelEverOk = true;
+        tunnelFails = 0;
+      } else {
         tunnelFails += 1;
-        if (tunnelFails >= 3) {
+        if (tunnelUnhealthy({ fails: tunnelFails, everOk: tunnelEverOk, ageMs: Date.now() - tunnelReadyAt })) {
           console.warn("tunnel health check failed; restarting cloudflared");
           tunnelFails = 0;
           tunnel.restart();

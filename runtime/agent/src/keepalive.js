@@ -6,6 +6,18 @@ export function tunnelBackoffMs(prev = 2000) {
   return Math.min(60_000, Math.max(2000, prev * 2));
 }
 
+/** How long a new tunnel may stay unreachable before it is replaced. Its
+ * trycloudflare.com name can take minutes to appear in DNS (seen 2026-12-18);
+ * a restart makes a new name, which starts that wait from zero. */
+export const TUNNEL_WARMUP_MS = 15 * 60_000;
+
+/** Replace the tunnel? Three misses in a row, but one that never answered
+ * yet gets the whole warm-up first. */
+export function tunnelUnhealthy({ fails, everOk, ageMs }) {
+  if (fails < 3) return false;
+  return everOk || ageMs >= TUNNEL_WARMUP_MS;
+}
+
 export async function probeTunnel(wssUrl, timeoutMs = 8000) {
   const httpsUrl = String(wssUrl || "").replace(/^wss:/i, "https:").replace(/\/$/, "");
   if (!httpsUrl.startsWith("https://")) return false;
