@@ -97,6 +97,8 @@ jobs:
           if ($o -match "no decoder") { Note "gdigrab: $o" }
           if ($bad.Count) { exit 1 }
           exit 0
+      - name: Minimal ffmpeg.exe encodes the PC sound
+        run: node src/ffmpegaudio_test.js "${{ github.workspace }}\ffmpeg-min\ffmpeg.exe"
       - run: node --check src/index.js
       - run: node --check src/autostart.js
       - run: node src/autostart_test.js

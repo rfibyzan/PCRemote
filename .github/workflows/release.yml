@@ -142,6 +142,8 @@ jobs:
           Copy-Item ffmpeg-min/ffmpeg.exe "$out/runtime/ffmpeg.exe"
           & "$out/runtime/ffmpeg.exe" -hide_banner -filters | Select-String ddagrab
           if ($LASTEXITCODE -ne 0) { throw "ffmpeg.exe does not run" }
+          node runtime/agent/src/ffmpegaudio_test.js "$out/runtime/ffmpeg.exe"
+          if ($LASTEXITCODE -ne 0) { throw "ffmpeg.exe cannot encode the PC sound" }
           Get-ChildItem $out -Recurse -File | Measure-Object Length -Sum | ForEach-Object { "folder: {0:N1} MB" -f ($_.Sum / 1MB) }
           # 7-Zip max compression (Deflate, still a normal .zip for Windows/updater).
           Push-Location dist; 7z a -tzip -mx=9 "PCRemote-$env:TAG-windows.zip" PCRemote | Out-Null; Pop-Location
