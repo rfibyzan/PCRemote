@@ -11,20 +11,35 @@ const LETTERS = "abcdefghijklmnopqrstuvwxyz".split("");
 const DIGITS = "0123456789".split("");
 export const SC_SYMBOLS = ["/", "\\", ".", ",", ";", "'", "-", "=", "[", "]", "`"];
 export const SC_FKEYS = Array.from({ length: 12 }, (_, i) => `f${i + 1}`);
-export const SC_NAMED = ["enter", "esc", "tab", "space", "backspace", "delete", "insert", "home", "end", "pageup", "pagedown", "up", "down", "left", "right"];
+const OTHER = ["printscreen", "esc", "tab", "enter", "space", "backspace", "insert", "delete", "apps", "pause", "caps", "numlock", "scrolllock"];
+const NAV = ["home", "end", "pageup", "pagedown", "left", "up", "down", "right"];
+const NUMPAD = ["num7", "num8", "num9", "numdiv", "num4", "num5", "num6", "nummul", "num1", "num2", "num3", "numsub", "num0", "numdec", "numadd"];
+export const SC_NAMED = [...OTHER, ...NAV, ...NUMPAD];
 const NAMED_LABEL = {
   enter: "Enter", esc: "Esc", tab: "Tab", space: "Space", backspace: "Backspace", delete: "Del", insert: "Ins",
   home: "Home", end: "End", pageup: "PgUp", pagedown: "PgDn", up: "↑", down: "↓", left: "←", right: "→",
+  printscreen: "PrtSc", apps: "Menu", pause: "Pause", caps: "CapsLk", numlock: "NumLk", scrolllock: "ScrLk",
+  numadd: "Num +", numsub: "Num -", nummul: "Num *", numdiv: "Num /", numdec: "Num .",
 };
+const FULL_NAME = { printscreen: "Print Screen", caps: "Caps Lock", numlock: "Num Lock", scrolllock: "Scroll Lock" };
 
-/** Key picker pages: [title, keys]. */
+/** Key picker pages: [title, keys]. A page of named keys is 4 wide and the
+ * box shows 4 rows, so at most 16: nothing hides below the edge. */
 export const SC_KEY_PAGES = [
   ["A–Z", LETTERS],
   ["0–9", DIGITS],
-  ["Simbol", SC_SYMBOLS],
   ["F1–F12", SC_FKEYS],
-  ["Lainnya", SC_NAMED],
+  ["Lainnya", OTHER],
+  ["Navigasi", NAV],
+  ["Numpad", NUMPAD],
+  ["Simbol", SC_SYMBOLS],
 ];
+
+// Keys the agent sends right only since it says "keys" in hello.features.
+const NEW_KEYS = new Set(["printscreen", "pause", "numlock", "scrolllock", ...NUMPAD]);
+export function needsNewAgent(key, hello) {
+  return !!hello && NEW_KEYS.has(key) && !(Array.isArray(hello.features) && hello.features.includes("keys"));
+}
 
 const VALID_KEYS = new Set([...LETTERS, ...DIGITS, ...SC_SYMBOLS, ...SC_FKEYS, ...SC_NAMED]);
 
@@ -32,7 +47,13 @@ export function keyLabel(k) {
   if (!k) return "";
   if (NAMED_LABEL[k]) return NAMED_LABEL[k];
   if (/^f\d+$/.test(k)) return k.toUpperCase();
+  if (/^num\d$/.test(k)) return `Num ${k[3]}`;
   return k.length === 1 ? k.toUpperCase() : k;
+}
+
+/** The key's name in full, for the screen reader. */
+export function keyName(k) {
+  return FULL_NAME[k] || keyLabel(k);
 }
 
 export function comboKeys(sc) {

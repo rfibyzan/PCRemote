@@ -81,6 +81,7 @@ eq(/ws\.held\.note\(msg\)/.test(src), true, "index.js notes messages");
 eq(/releaseHeld\(ws\)/.test(src), true, "index.js releases on close");
 eq(/subtractHeld\(own, others\)/.test(src), true, "releaseHeld skips what other live sockets hold");
 eq(/features: \[[^\]]*"zoom"[^\]]*"held"/.test(src), true, "hello advertises zoom and held");
+eq(/features: \[[^\]]*"keys"/.test(src), true, "hello advertises the extra keys");
 
 if (fail) { console.log(fail, "heldstate tests failed"); process.exit(1); }
 console.log("heldstate tests passed");

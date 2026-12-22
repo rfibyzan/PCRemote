@@ -44,7 +44,7 @@ const FROM_PC = [
 ];
 // The same word in both languages, or not a text at all.
 const SAME = new Set(
-  ("Alt+Tab|Start|Task View|Desktop|Esc|Explorer|Browser|Notepad|Terminal|Edit|Media|Fn|Stream|Analog|D-pad|A B X Y|LB|RB|LT|RT|View|Guide|Menu|L3|R3|A–Z|0–9|F1–F12|Pad|Game|Windows|Backspace|no dir|{ms} ms").split("|"),
+  ("Alt+Tab|Start|Task View|Desktop|Esc|Explorer|Browser|Notepad|Terminal|Edit|Media|Fn|Stream|Analog|D-pad|A B X Y|LB|RB|LT|RT|View|Guide|Menu|L3|R3|A–Z|0–9|F1–F12|Numpad|Pad|Game|Windows|Backspace|no dir|{ms} ms").split("|"),
 );
 
 function walk(dir) {

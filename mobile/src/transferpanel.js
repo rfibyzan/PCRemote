@@ -2,11 +2,12 @@
  * progress while sending/receiving, then "Buka" / "Simpan" for a file from
  * the PC, or where it landed on the PC. Finished rows can be closed. */
 import React, { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Text from "./AppText";
 import Button from "./Button";
 import { useT } from "./i18n";
+import { showMessage } from "./dialog";
 import { PressScale } from "./motion";
 import { COLORS } from "./theme";
 import { dismissTransfer, openReceived, saveReceived, useTransfers } from "./filexfer";
@@ -28,7 +29,7 @@ function Row({ tr }) {
     try {
       await fn(tr);
     } catch (err) {
-      Alert.alert(tr.name, t(String(err?.message || err)));
+      showMessage({ title: tr.name, body: t(String(err?.message || err)) });
     } finally {
       setBusy(false);
     }

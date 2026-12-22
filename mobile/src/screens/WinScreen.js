@@ -5,12 +5,13 @@
  * The area itself never grows, so the viewer stays the same size. */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as SecureStore from "expo-secure-store";
-import { Alert, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from "react-native";
+import { ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from "react-native";
 import Text, { CAP } from "../AppText";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import ActionMenu, { pressPoint } from "../ActionMenu";
 import { COLORS } from "../theme";
 import { useT } from "../i18n";
+import { askConfirm } from "../dialog";
 import { useViewerSlot } from "../viewerslot";
 import { GAP, NARROW, SIDE, winRows } from "../tablayout";
 import { useControlHeight } from "../uselayout";
@@ -122,10 +123,15 @@ export default function WinScreen() {
     setEditing(null);
   }
   function deleteShortcut(sc) {
-    Alert.alert(t("Hapus pintasan {name}?", { name: sc.name }), comboLabel(sc), [
-      { text: t("Batal"), style: "cancel" },
-      { text: t("Hapus pintasan"), style: "destructive", onPress: () => { saveShortcuts(removeShortcut(shortcuts, sc.id)); setEditing(null); } },
-    ]);
+    askConfirm({
+      title: t("Hapus pintasan {name}?", { name: sc.name }),
+      body: comboLabel(sc),
+      action: t("Hapus pintasan"),
+      onConfirm: () => {
+        saveShortcuts(removeShortcut(shortcuts, sc.id));
+        setEditing(null);
+      },
+    });
   }
   const [scMenu, setScMenu] = useState(null); // {id, from}: the held shortcut tile
   const held = scMenu && shortcuts.find((x) => x.id === scMenu.id);

@@ -7,10 +7,11 @@
  * camera follows the window when it moves or resizes.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Text, { CAP } from "./AppText";
 import { useT } from "./i18n";
+import { askConfirm } from "./dialog";
 import { PressScale } from "./motion";
 import { COLORS } from "./theme";
 import { getSel, setSel } from "./controls";
@@ -102,17 +103,15 @@ export function WindowBar({ win, onRefit, onExit }) {
     onExit();
   }
   function close() {
-    Alert.alert(t("Tutup jendela {name}?", { name: tileName(win) }), win.title, [
-      { text: t("Batal"), style: "cancel" },
-      {
-        text: t("Tutup jendela"),
-        style: "destructive",
-        onPress: () => {
-          send(msg.winAct(win.id, "close"));
-          onExit();
-        },
+    askConfirm({
+      title: t("Tutup jendela {name}?", { name: tileName(win) }),
+      body: win.title,
+      action: t("Tutup jendela"),
+      onConfirm: () => {
+        send(msg.winAct(win.id, "close"));
+        onExit();
       },
-    ]);
+    });
   }
   const tool = (icon, label, onPress, color = COLORS.text) => (
     <PressScale onPress={onPress} style={styles.tool} accessibilityLabel={label}>

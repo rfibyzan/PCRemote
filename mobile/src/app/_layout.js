@@ -4,6 +4,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useAppFonts } from "../fonts";
 import "../settingsync";
 import UpdateBanner from "../UpdateBanner";
+import { DialogHost } from "../dialog";
 import { useEffect } from "react";
 import { startClipSync } from "../clipsync";
 import { startFileTransfer } from "../filexfer";
@@ -36,6 +37,7 @@ export default function RootLayout() {
         <Stack.Screen name="devices" />
       </Stack>
       <UpdateBanner />
+      <DialogHost />
       </ThemeProvider>
     </GestureHandlerRootView>
   );

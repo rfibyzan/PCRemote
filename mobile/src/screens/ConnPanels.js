@@ -1,10 +1,11 @@
 /** Shared pieces of the connect + devices screens: the connection log (with
  * share) and the list of PCs used before. */
 import React, { useEffect, useState } from "react";
-import { Alert, Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Text from "../AppText";
 import { useT } from "../i18n";
+import { askConfirm } from "../dialog";
 import { PressScale, SwapIcon } from "../motion";
 import { Card, SectionTitle } from "../settingsui";
 import { linkName } from "../statusview";
@@ -89,10 +90,7 @@ export function RecentList({ recent, onConnect, onForget, busy }) {
     return link ? t("Terakhir lewat {link}", { link }) : when;
   };
   const forget = (r) =>
-    Alert.alert(t("Hapus {name} dari daftar?", { name: r.name || "PC" }), t("Untuk tersambung lagi, pindai kode QR di PC itu."), [
-      { text: t("Batal"), style: "cancel" },
-      { text: t("Hapus PC"), style: "destructive", onPress: () => onForget(r) },
-    ]);
+    askConfirm({ title: t("Hapus {name} dari daftar?", { name: r.name || "PC" }), body: t("Untuk tersambung lagi, pindai kode QR di PC itu."), action: t("Hapus PC"), onConfirm: () => onForget(r) });
   return (
     <View style={styles.group}>
       <View style={styles.groupHead}>

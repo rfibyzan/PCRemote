@@ -10,8 +10,8 @@ import { useT } from "./i18n";
 import { PressScale, SlideTabs, SwapText, useLatched } from "./motion";
 import { COLORS } from "./theme";
 import { msg } from "./protocol";
-import { send } from "./connection";
-import { SC_KEY_PAGES, SC_MODS, SC_MOD_LABEL, comboKeys, comboLabel, keyLabel } from "./shortcutmath";
+import { send, useConnectionStatus } from "./connection";
+import { SC_KEY_PAGES, SC_MODS, SC_MOD_LABEL, comboKeys, comboLabel, keyLabel, keyName, needsNewAgent } from "./shortcutmath";
 
 // Main-key picker: a real grid - every key on a page has the same width, so
 // columns line up and the right edge is straight. Long names (Backspace,
@@ -48,6 +48,7 @@ export default function ShortcutEditor({ visible, initial, onSave, onDelete, onC
 
   const draft = { id: initial?.id, name: name.trim(), mods, key };
   const ready = Boolean(key);
+  const oldAgent = needsNewAgent(key, useConnectionStatus().hello);
   const toggleMod = (m) => setMods((cur) => (cur.includes(m) ? cur.filter((x) => x !== m) : [...cur, m]));
   const pageKeys = SC_KEY_PAGES[page][1];
   const cols = colsFor(pageKeys);
@@ -109,7 +110,7 @@ export default function ShortcutEditor({ visible, initial, onSave, onDelete, onC
                 pageKeys.map((k) => {
                   const on = key === k;
                   return (
-                    <PressScale key={k} onPress={() => setKey(k)} style={[styles.key, { width: keyW }, on && styles.on]} accessibilityRole="radio" accessibilityState={{ checked: on }}>
+                    <PressScale key={k} onPress={() => setKey(k)} style={[styles.key, { width: keyW }, on && styles.on]} accessibilityRole="radio" accessibilityLabel={keyName(k)} accessibilityState={{ checked: on }}>
                       <Text cap={CAP.dense} style={[styles.keyText, on && styles.onText]} numberOfLines={1}>
                         {keyLabel(k)}
                       </Text>
@@ -125,8 +126,10 @@ export default function ShortcutEditor({ visible, initial, onSave, onDelete, onC
                 {combo}
               </Text>
             </SwapText>
-            <Button label={t("Coba di PC")} disabled={!ready} onPress={() => send(msg.combo(comboKeys(draft)))} />
+            <Button label={t("Coba di PC")} disabled={!ready || oldAgent} onPress={() => send(msg.combo(comboKeys(draft)))} />
           </View>
+
+          {oldAgent && <Text style={styles.warn}>{t("PC Remote di PC perlu diperbarui untuk memakai tombol ini.")}</Text>}
 
           <View style={styles.row}>
             {canDelete && <Button kind="danger" big label={t("Hapus")} onPress={visible ? onDelete : del} style={styles.flex} />}
@@ -163,5 +166,6 @@ const styles = StyleSheet.create({
   previewTexts: { flex: 1, minWidth: 0 },
   combo: { color: COLORS.text, fontWeight: "600", fontSize: 16 },
   comboEmpty: { color: COLORS.muted, fontSize: 14 },
+  warn: { color: COLORS.warn, fontSize: 14, lineHeight: 20 },
   note: { color: COLORS.muted, fontSize: 12, lineHeight: 16, textAlign: "center" },
 });

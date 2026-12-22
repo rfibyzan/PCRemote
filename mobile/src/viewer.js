@@ -15,7 +15,7 @@
  * BAR: scroll strip (scrollbar.js; natural direction by default, ⚙ toggle). The camera is shared across PAD/TYPE/WIN.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, AppState, Image, Keyboard, Pressable, StyleSheet, Vibration, View } from "react-native";
+import { AppState, Image, Keyboard, Pressable, StyleSheet, Vibration, View } from "react-native";
 import Text, { CAP } from "./AppText";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -38,6 +38,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { COLORS, ScreenView, getLastFullFrame } from "./components";
 import { applyOrientation } from "./orientation";
 import { useT } from "./i18n";
+import { showMessage } from "./dialog";
 import { MOTION, MotionView, PressScale, useLatched } from "./motion";
 import VideoLayer from "./videoview";
 import { isVideoActive } from "./video";
@@ -2236,7 +2237,7 @@ export default function ViewerPanel({ active = "" }) {
                   label: t("Kirim file ke PC"),
                   note: t("Masuk ke folder Downloads"),
                   onPress: () => {
-                    pickAndSend().catch((err) => Alert.alert(t("Kirim file ke PC"), t(String(err?.message || err))));
+                    pickAndSend().catch((err) => showMessage({ title: t("Kirim file ke PC"), body: t(String(err?.message || err)) }));
                   },
                 },
                 camTools && { id: "aim", icon: "crosshairs", label: t("Bidik presisi"), on: reticle, onPress: () => setReticle((v) => !v) },
@@ -2392,7 +2393,7 @@ const styles = StyleSheet.create({
   fullTools: { position: "absolute", top: EDGE, flexDirection: "row", gap: 8 },
   fullBtn: { width: 44, height: 44, borderRadius: 12, backgroundColor: "rgba(24,24,27,0.9)", alignItems: "center", justifyContent: "center" },
   offline: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.6)" },
-  viewerBox: { flex: 1, minHeight: 160, position: "relative" },
+  viewerBox: { flex: 1, minHeight: 80, position: "relative" },
   viewerWrap: { flex: 1, overflow: "hidden", backgroundColor: "#000" },
   canvasFill: { width: "100%", height: "100%" },
   ring: {
