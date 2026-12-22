@@ -62,7 +62,7 @@ namespace PCRemote
     {
         public string Name = "", Code = "", CodeRaw = "", Ip = "", Version = "", CheckText = "";
         public string CreditText = "", CreditUrl = "";
-        public bool Lan, Internet, RestartSupported;
+        public bool Lan, Internet, Tunnel, RestartSupported;
         public int Monitors;
         public long Now;
         public List<DashPhone> Phones = new List<DashPhone>();
@@ -93,6 +93,7 @@ namespace PCRemote
                 s.CheckText = Str(root, "checkText");
                 s.Lan = Bool(root, "lan");
                 s.Internet = Bool(root, "internet");
+                s.Tunnel = Bool(root, "tunnel");
                 s.RestartSupported = Bool(root, "restartSupported");
                 s.Monitors = (int)Num(root, "monitors");
                 s.Now = Num(root, "now");
@@ -254,10 +255,10 @@ namespace PCRemote
         public static string Ago(long ms)
         {
             long s = ms < 0 ? 0 : ms / 1000;
-            if (s < 60) return s + " detik";
-            if (s < 3600) return (s / 60) + " menit";
-            if (s < 86400) return (s / 3600) + " jam";
-            return (s / 86400) + " hari";
+            if (s < 60) return DashLang.T("{0} detik", s);
+            if (s < 3600) return DashLang.T("{0} menit", s / 60);
+            if (s < 86400) return DashLang.T("{0} jam", s / 3600);
+            return DashLang.T("{0} hari", s / 86400);
         }
 
         public static string LinkLabel(string link)
@@ -266,7 +267,16 @@ namespace PCRemote
             if (link == "wifi") return "Wi-Fi";
             if (link == "internet") return "Internet";
             if (link == "usb") return "USB";
+            if (link == "tailscale") return "Tailscale";
             return link;
+        }
+
+        // "Siap" only once the tunnel answered from the internet; an address
+        // alone can still be minutes away from working (Cloudflare).
+        public static string InternetText(bool reachable, bool tunnel)
+        {
+            if (reachable) return DashLang.T("Siap");
+            return DashLang.T(tunnel ? "Menunggu Cloudflare…" : "Menyiapkan…");
         }
 
         public static string Meta(DashPhone p)
@@ -293,10 +303,17 @@ namespace PCRemote
         public static string RecentLine(DashPhone d, long now)
         {
             string line = LinkLabel(d.LastLink);
-            if (d.LastSeen > 0) line += Sep + "terakhir " + Ago(now - d.LastSeen) + " lalu";
+            if (d.LastSeen > 0) line += Sep + DashLang.T("terakhir {0} lalu", Ago(now - d.LastSeen));
             string meta = Meta(d);
             if (meta.Length > 0) line += Sep + meta;
             return line;
+        }
+
+        // For a line that may wrap: breaks only between its parts, never inside
+        // one ("Android 14") or before a separator.
+        public static string Unbroken(string line)
+        {
+            return line.Replace(' ', '\u00a0').Replace("·\u00a0", "· ");
         }
 
         public static string Clock(long ts)

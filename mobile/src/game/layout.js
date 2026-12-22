@@ -48,9 +48,10 @@ export const DEFAULT_CONTROLS = {
   dpad: { x: 0.31, y: 0.79 },
   face: { x: 0.875, y: 0.47 },
   stickR: { x: 0.69, y: 0.79 },
-  back: { x: 0.41, y: 0.13 },
-  guide: { x: 0.5, y: 0.13 },
-  start: { x: 0.59, y: 0.13 },
+  // The menu (back + settings) sits at the top centre, between these two.
+  back: { x: 0.36, y: 0.13 },
+  guide: { x: 0.5, y: 0.88 },
+  start: { x: 0.64, y: 0.13 },
   l3: { x: 0.08, y: 0.86, visible: false },
   r3: { x: 0.92, y: 0.86, visible: false },
 };
@@ -62,9 +63,9 @@ export const DEFAULT_SETTINGS = {
   stickMode: "fixed", // "fixed" | "floating"
   deadzone: 0.12,
   showStream: true,
-  // Menu group (exit / settings / layout): centre as a fraction of the
-  // overlay, movable in layout edit; collapsed = a single "⋯" button.
-  chrome: { x: 0.5, y: 0.93, collapsed: false },
+  // Menu group (back / settings): centre as a fraction of the overlay,
+  // movable in layout edit; collapsed = a single "more" button.
+  chrome: { x: 0.5, y: 0.13, collapsed: false },
 };
 
 export const LIMITS = {
@@ -120,7 +121,9 @@ export function cleanLayout(raw) {
 
 function cleanChrome(c) {
   const d = DEFAULT_SETTINGS.chrome;
-  if (!c || typeof c !== "object") return { ...d };
+  // Layouts saved before the menu could move have their Guide button at the
+  // top centre, so the menu stays where it was then.
+  if (!c || typeof c !== "object") return { ...d, y: 0.93 };
   return { x: clamp(c.x ?? d.x, 0, 1), y: clamp(c.y ?? d.y, 0, 1), collapsed: Boolean(c.collapsed) };
 }
 

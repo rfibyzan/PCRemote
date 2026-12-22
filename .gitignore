@@ -31,10 +31,16 @@ Thumbs.db
 desktop.ini
 
 PCRemote.old.exe
+PCRemote.before-*.exe
+
+# Signed local APKs (tools/sign-apk.bat)
+PCRemote-*.apk
 
 # Launcher test exes (left behind when a test fails)
 launcher/NetstatTest.exe
 launcher/DashDataTest.exe
+launcher/DashMotionTest.exe
+launcher/DashLangTest.exe
 launcher/DashShot.exe
 
 # ffmpeg minimal build (tools/ffmpeg/build.sh)

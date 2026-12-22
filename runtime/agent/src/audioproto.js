@@ -27,7 +27,7 @@ export function audioHeader(seq, { channels = 2, frameMs = 20 } = {}) {
 export function audioKbps(links) {
   const list = [...(links || [])];
   if (!list.length) return 0;
-  return list.some((l) => l === "internet") ? 48 : 96;
+  return list.some((l) => l === "internet" || l === "tailscale") ? 48 : 96;
 }
 
 /** ffmpeg argv: s16le stereo at the device rate on stdin -> Ogg Opus pages

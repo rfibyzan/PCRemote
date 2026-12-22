@@ -27,22 +27,22 @@
   {
    "ts": 1796624940000,
    "kind": "ok",
-   "text": "Galaxy S23 terhubung lewat Wi-Fi"
+   "text": "Galaxy S23 terhubung via Wi-Fi"
   },
   {
    "ts": 1796624507000,
    "kind": "ok",
-   "text": "Redmi Note 13 terhubung lewat internet"
+   "text": "Redmi Note 13 terhubung via Internet"
   },
   {
    "ts": 1796624074000,
    "kind": "info",
-   "text": "Tunnel internet siap"
+   "text": "Kode salah dari perangkat via Internet"
   },
   {
    "ts": 1796623641000,
    "kind": "warn",
-   "text": "Redmi Note 13 putus, menyambung ulang…"
+   "text": "Redmi Note 13 terputus (1006)"
   }
  ],
  "autostart": {

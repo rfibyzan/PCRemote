@@ -119,6 +119,9 @@ export function createDeviceStore(file = devicesPath()) {
   };
 }
 
+/** Tailscale hands out addresses in 100.64.0.0/10. */
+const TAILSCALE_V4 = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
+
 /** How the phone reached us, from the upgrade request. */
 export function linkOf(req) {
   const h = req?.headers || {};
@@ -127,6 +130,7 @@ export function linkOf(req) {
     return { link: "internet", ip: String(h["cf-connecting-ip"] || "").split(",")[0].trim() || "internet" };
   }
   if (raw === "127.0.0.1" || raw === "::1") return { link: "usb", ip: raw };
+  if (TAILSCALE_V4.test(raw)) return { link: "tailscale", ip: raw };
   return { link: "wifi", ip: raw };
 }
 

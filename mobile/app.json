@@ -2,7 +2,7 @@
   "expo": {
     "name": "PC Remote",
     "slug": "pc-remote",
-    "version": "1.6.11",
+    "version": "1.7.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "scheme": "pcremote",
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.hyte70.pcremote",
-      "versionCode": 34,
+      "versionCode": 35,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundImage": "./assets/adaptive-bg.png",

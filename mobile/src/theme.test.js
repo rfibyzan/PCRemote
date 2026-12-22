@@ -10,8 +10,9 @@ const PENDING = new Set();
 
 const EXPECTED = {
   bg: "#09090b",
-  card: "#09090b",
+  card: "#18181b",
   chip: "#27272a",
+  hi: "#3f3f46",
   line: "#27272a",
   fill: "#fafafa",
   onFill: "#18181b",
@@ -21,13 +22,14 @@ const EXPECTED = {
   ok: "#22c55e",
   warn: "#facc15",
   danger: "#ef4444",
+  dangerSoft: "#f87171",
   dangerBg: "#7f1d1d",
   onDanger: "#fafafa",
 };
 
 const HEXES = (
   "#5e5ce6 #a5a1ff #7c7aff #4f4dd6 #26254a #0b0b0d #141416 #161618 #1c1c1f #242428 #2c2c30 #3a3a3e #48484d #6e6e73 " +
-  "#8e8e93 #c7c7cc #d1d1d6 #e5e5ea #f2f2f5 #34c759 #f87171 #ff6961 #ff6b6b #ff9b9b #ff453a #3a1517 #fbbf24 #05070c " +
+  "#8e8e93 #c7c7cc #d1d1d6 #e5e5ea #f2f2f5 #34c759 #ff6961 #ff6b6b #ff9b9b #ff453a #3a1517 #fbbf24 #05070c " +
   "#0b1220 #1c1400 #fed7aa #e2e8f0"
 ).split(" ");
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -67,7 +69,7 @@ const t = (name, fn) => {
 };
 
 t("tokens", () => {
-  const txt = fs.readFileSync(path.join(SRC, "components.js"), "utf8");
+  const txt = fs.readFileSync(path.join(SRC, "theme.js"), "utf8");
   const m = txt.match(/export const COLORS = \{([\s\S]*?)\};/);
   assert.ok(m, "COLORS block not found");
   const got = {};
@@ -94,13 +96,13 @@ t("pending only lists dirty files", () => {
 const scanned = () =>
   files.map(([r, p]) => {
     let txt = fs.readFileSync(p, "utf8");
-    if (r === "components.js") txt = txt.replace(/export const COLORS = \{[\s\S]*?\};/, "");
+    if (r === "theme.js") txt = txt.replace(/export const COLORS = \{[\s\S]*?\};/, "");
     return [r, txt];
   });
 
 // Colours that may appear as literals outside COLORS: black/white scrims and the cursor ring,
 // plus rgba() built from palette tokens (bg, chip, text, warn, danger, dangerBg, amber-900 tint).
-const RGB_OK = new Set(["0,0,0", "255,255,255", "9,9,11", "39,39,42", "250,250,250", "250,204,21", "239,68,68", "127,29,29", "120,53,15"]);
+const RGB_OK = new Set(["0,0,0", "255,255,255", "9,9,11", "24,24,27", "39,39,42", "250,250,250", "250,204,21", "239,68,68", "127,29,29", "120,53,15"]);
 const HEX_OK = new Set(["#000", "#fafafa"]);
 
 t("only palette colours", () => {

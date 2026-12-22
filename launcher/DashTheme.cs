@@ -18,8 +18,12 @@ namespace PCRemote
     internal static class DashTheme
     {
         public static readonly Color Bg = Color.FromArgb(9, 9, 11);              // #09090b
-        public static readonly Color Card = Color.FromArgb(9, 9, 11);            // #09090b
-        public static readonly Color Line = Color.FromArgb(39, 39, 42);          // #27272a
+        // Surfaces, darkest to lightest: page, card, button on a card, hovered
+        // button. Cards are told apart by their fill, so they have no border.
+        public static readonly Color Card = Color.FromArgb(24, 24, 27);          // #18181b
+        public static readonly Color Raised = Color.FromArgb(39, 39, 42);        // #27272a
+        public static readonly Color Hi = Color.FromArgb(63, 63, 70);            // #3f3f46
+        public static readonly Color Line = Color.FromArgb(39, 39, 42);          // #27272a, dividers
         public static readonly Color Text = Color.FromArgb(250, 250, 250);       // #fafafa
         public static readonly Color Muted = Color.FromArgb(161, 161, 170);      // #a1a1aa
         public static readonly Color Dim = Color.FromArgb(113, 113, 122);        // #71717a
@@ -28,13 +32,11 @@ namespace PCRemote
         public static readonly Color Green = Color.FromArgb(34, 197, 94);        // #22c55e
         public static readonly Color Yellow = Color.FromArgb(250, 204, 21);      // #facc15
         public static readonly Color Red = Color.FromArgb(239, 68, 68);          // #ef4444
+        public static readonly Color DangerText = Color.FromArgb(248, 113, 113); // #f87171, red text on a card
         public static readonly Color DangerBg = Color.FromArgb(127, 29, 29);     // #7f1d1d
-        public static readonly Color HoverOutline = Color.FromArgb(39, 39, 42);  // #27272a
         public static readonly Color HoverPrimary = Color.FromArgb(228, 228, 231); // #e4e4e7
         public static readonly Color HoverDanger = Color.FromArgb(153, 27, 27);  // #991b1b
-        public static readonly Color Focus = Color.FromArgb(161, 161, 170);      // #a1a1aa
-        public static readonly Color GreenSoft = Color.FromArgb(26, 34, 197, 94); // #22c55e @ 10 %
-        public static readonly Color RedSoft = Color.FromArgb(26, 239, 68, 68);   // #ef4444 @ 10 %
+        public static readonly Color Focus = Color.FromArgb(250, 250, 250);      // #fafafa, outer line of the focus ring
 
         private static readonly object fontLock = new object();
         private static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
@@ -85,6 +87,12 @@ namespace PCRemote
         public static int BorderPx(float scale)
         {
             return Math.Max(1, (int)Math.Floor(scale));
+        }
+
+        // t = 0 gives a, t = 1 gives b.
+        public static Color Mix(Color a, Color b, float t)
+        {
+            return t <= 0f ? a : t >= 1f ? b : Blend(b, a, t);
         }
 
         // `amount` of `c` over `under` (both treated as opaque). Used for the

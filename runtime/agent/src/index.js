@@ -44,6 +44,7 @@ import { windowThumbs } from "./thumbs.js";
 import { listApps, openApp, warmApps } from "./apps.js";
 import { createSettingsStore } from "./settings.js";
 import { probeTunnel, wokeFromSleep } from "./keepalive.js";
+import { createTunnelPool } from "./tunnelpool.js";
 import { ensureWebcam, latestCamFrame, stopWebcam, webcamStatus } from "./webcam.js";
 import { createGamepadSession } from "./gamepad.js";
 import { createVideoManager } from "./video.js";
@@ -113,7 +114,9 @@ const state = {
   key: null,
   room: "",
   lan: [],
-  tunnel: "",
+  tunnel: "", // address phones try first (see tunnels)
+  tunnels: [], // every tunnel address, reachable ones first
+  reachable: false, // a tunnel answered /health from the internet
   port: DEFAULT_PORT,
   lastAnnounceSig: "",
   lastAnnounceAt: 0,
@@ -133,7 +136,7 @@ tuneSharp(); // here, after every module (and its sharp instance) has loaded
 const idleTrim = createIdleTrimmer({ release: releaseCaptureWorker });
 idleTrim.idle(); // no phone yet at start
 
-const LINK_LABEL = { wifi: "Wi-Fi", internet: "Internet", usb: "USB" };
+const LINK_LABEL = { wifi: "Wi-Fi", internet: "Internet", usb: "USB", tailscale: "Tailscale" };
 
 function connectedPhones() {
   return [...state.clients]
@@ -183,7 +186,8 @@ function apiState() {
     recent: devices.list().filter((d) => !onlineIds.has(d.id)).slice(0, 12),
     log: devices.logs().slice(0, 30),
     lan: state.lan.length > 0,
-    internet: Boolean(state.tunnel),
+    internet: state.reachable,
+    tunnel: state.tunnels.length > 0,
     autostart: autostart.get(),
     now: Date.now(),
   };
@@ -603,6 +607,7 @@ async function handleCommand(ws, msg) {
       ws.encTick = (Number(ws.encTick) || 0) + 1;
       ws.lastFp = "";
       if (msg.link === "remote" || msg.link === "wifi" || msg.link === "usb") ws.link = msg.link;
+      if (msg.link === "tailscale") ws.link = "remote"; // mobile data: tunnel budget
       sendQualityAck(ws);
       if (ws.wantsCam) {
         ensureWebcam(ws.quality, clientTune(ws)).catch((err) => send(ws, { t: "cam", on: false, error: publicErr(err) }));
@@ -699,7 +704,7 @@ function dashboard(qrSvg = "") {
   const mons = publicMonitors();
   const shown = displayCode(state.code);
   const lanOk = state.lan.length > 0;
-  const netOk = Boolean(state.tunnel);
+  const netOk = state.reachable;
   const by = creditByline();
   const chip = (id, label, ok, okText, waitText) =>
     `<div class="chip"><span id="${id}-dot" class="dot ${ok ? "on" : ""}"></span><span class="k">${label}</span><span id="${id}" class="v">${ok ? okText : waitText}</span></div>`;
@@ -891,7 +896,7 @@ function dashboard(qrSvg = "") {
 </div>
 <script>
 (function(){
-  var LINK = { wifi: "Wi-Fi", internet: "Internet", usb: "USB" };
+  var LINK = { wifi: "Wi-Fi", internet: "Internet", usb: "USB", tailscale: "Tailscale" };
   var PHONE = '<svg viewBox="0 0 16 22" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="1.5" y="1" width="13" height="20" rx="3"/><path d="M6 17.5h4"/></svg>';
   var codeText = ${JSON.stringify(state.code)};
   var autoBusy = false;
@@ -938,7 +943,7 @@ function dashboard(qrSvg = "") {
     document.getElementById("count").textContent = n + " HP terhubung";
     document.getElementById("count-dot").className = "dot " + (n ? "on" : "off");
     setChip("lan", st.lan, "siap", "belum ada jaringan");
-    setChip("net", st.internet, "siap", "menyiapkan…");
+    setChip("net", st.internet, "siap", st.tunnel ? "menunggu Cloudflare…" : "menyiapkan…");
     renderAuto(st.autostart);
     var on = st.phones.map(function(p){
       return '<div class="row dev"><div class="ico">' + PHONE + '</div><div class="main"><div class="name">' + esc(p.name) + '</div><div class="meta"><span class="tag">' + esc(LINK[p.link] || p.link) + '</span>' +
@@ -1056,13 +1061,14 @@ async function publishAnnounce(force = false) {
     name: state.name,
     lan: state.lan.map((ip) => `${ip}:${state.port}`),
     tunnel: state.tunnel,
+    tunnels: state.tunnels, // app ≥ 1.7.0 tries them all
     port: state.port,
     ts: Date.now(),
   };
   // Include the lock room so a new pair code always publishes, even when the
   // LAN / tunnel addresses are unchanged. Without that, revoke looked like a
   // no-op for up to 8 minutes and phones could not find the PC until restart.
-  const sig = `${state.room}|${body.lan.join(",")}|${body.tunnel}|${body.port}`;
+  const sig = `${state.room}|${body.lan.join(",")}|${body.tunnels.join(",")}|${body.port}`;
   if (!force && sig === state.lastAnnounceSig && Date.now() - (state.lastAnnounceAt || 0) < 8 * 60 * 1000) {
     return;
   }
@@ -1298,7 +1304,7 @@ function printBanner() {
       "  Pair code:    open the tray dashboard",
       `  Dashboard:    open the tray icon`,
       `  Local Wi-Fi:  ${state.lan.length ? "ready" : "no network yet"}`,
-      `  Internet:     ${state.tunnel ? "ready" : "starting"}`,
+      `  Internet:     ${state.reachable ? "ready" : "starting"}`,
       "==============================================",
     ].join("\n"),
   );
@@ -1350,7 +1356,7 @@ async function main() {
           name: state.name,
           port: state.port,
           lanReady: state.lan.length > 0,
-          internet: Boolean(state.tunnel),
+          internet: state.reachable,
           monitors: publicMonitors(),
           camera: ((cam) => ({ running: cam.running, w: cam.w, h: cam.h }))(webcamStatus()),
           clients: state.clients.size,
@@ -1673,46 +1679,31 @@ async function main() {
     }
   }
 
-  const tunnel = superviseTunnel(state.port, (url) => {
-    const next = url || "";
-    if (next === state.tunnel) return;
-    state.tunnel = next;
-    tunnelReadyAt = next ? Date.now() : 0;
-    if (next) console.log("Internet: ready");
-    else console.warn("Internet: down");
-    state.lastAnnounceSig = "";
-    publishAnnounce();
+  // Two quick tunnels at once (tunnel cadangan), see tunnelpool.js.
+  const tunnels = createTunnelPool({
+    supervise: (onUrl) => superviseTunnel(state.port, onUrl),
+    probe: probeTunnel,
+    onChange: ({ tunnels: list, reachable }) => {
+      state.tunnels = list;
+      state.tunnel = list[0] || "";
+      state.reachable = reachable;
+      state.lastAnnounceSig = "";
+      publishAnnounce();
+    },
   });
 
-  quitHooks.push(() => tunnel.stop(), () => stopWebcam(), () => audio.stopAll());
+  quitHooks.push(() => tunnels.stopAll(), () => stopWebcam(), () => audio.stopAll());
 
   let lastBeat = Date.now();
-  let tunnelFails = 0;
-  let tunnelReadyAt = 0;
   const watchdog = setInterval(async () => {
     const now = Date.now();
     if (wokeFromSleep(lastBeat, now)) {
-      console.warn("PC woke from sleep; restarting tunnel");
-      tunnel.restart();
-      tunnelFails = 0;
+      console.warn("PC woke from sleep; restarting tunnels");
+      tunnels.restartAll();
     }
     lastBeat = now;
     state.lan = lanAddresses();
-    if (state.tunnel && Date.now() - tunnelReadyAt > 20_000) {
-      const ok = await probeTunnel(state.tunnel);
-      if (ok) tunnelFails = 0;
-      else {
-        tunnelFails += 1;
-        if (tunnelFails >= 3) {
-          console.warn("tunnel health check failed; restarting cloudflared");
-          tunnelFails = 0;
-          tunnel.restart();
-        }
-      }
-    } else if (!state.tunnel && (!tunnel.running() || tunnel.hung())) {
-      if (tunnel.hung()) console.warn("cloudflared produced no URL; restarting");
-      tunnel.restart();
-    }
+    await tunnels.check();
     publishAnnounce();
   }, 30_000);
   if (typeof watchdog.unref === "function") watchdog.unref();

@@ -20,15 +20,15 @@
 //      runtime\node.exe src\index.js in runtime\agent with PATH=runtime;...,
 //      PCREMOTE_TRAY=1, PCREMOTE_LAUNCHER=1 (the agent then shows no tray of
 //      its own) and PCREMOTE_HOME=<this folder>.
-//   4. Own the tray icon: left click / "Open dashboard" opens the dashboard
+//   4. Own the tray icon: left click / "Buka dashboard" opens the dashboard
 //      window (DashboardWindow.cs: native, WebView2 for old agents, a browser
-//      as the last resort), "Close PC Remote" stops the agent and exits.
+//      as the last resort), "Tutup PC Remote" stops the agent and exits.
 //      Right after a one-click update it opens by itself once.
 //   5. Agent exit code 0 = done (closed, or another PC Remote already runs);
 //      75 = restart asked (dashboard "Mulai ulang", POST /api/restart): start
 //      it again after 2 s; anything else = crash, restart after 5 s (30 s if
 //      it keeps crashing), like runtime\agent\start.bat.
-//   6. Tray "Restart agent": stop the agent the same way as Close, then start
+//   6. Tray "Mulai ulang agent": stop the agent the same way as Close, then start
 //      it again after 2 s while the launcher (and its tray) keeps running, so
 //      a remote user never has to reopen PC Remote by hand.
 //
@@ -63,7 +63,7 @@ namespace PCRemote
     {
         private const string Title = "PC Remote";
         private const string MutexName = "Local\\PCRemote.Launcher";
-        private const string ReplaceFailed = "Could not replace the old PC Remote. Close it in Task Manager and try again.";
+        private const string ReplaceFailed = "PC Remote yang lama belum bisa diganti. Tutup lewat Task Manager, lalu coba lagi.";
 
         private static string root;
         private static string runtimeDir;
@@ -100,7 +100,7 @@ namespace PCRemote
             string indexJs = Path.Combine(Path.Combine(agentDir, "src"), "index.js");
             if (!File.Exists(nodeExe) || !File.Exists(indexJs))
             {
-                MessageBox.Show("Keep PCRemote.exe in the same folder as the runtime folder.", Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(DashLang.T("Simpan PCRemote.exe di folder yang sama dengan folder runtime."), Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 2;
             }
             AppIdentity.EnsureStartMenuShortcut(Application.ExecutablePath, Path.Combine(agentDir, "icon.ico"));
@@ -115,7 +115,7 @@ namespace PCRemote
             }
             if (!owned)
             {
-                MessageBox.Show(ReplaceFailed, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(DashLang.T(ReplaceFailed), Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 mutex.Dispose();
                 return 1;
             }
@@ -124,7 +124,7 @@ namespace PCRemote
             {
                 if (!ReplaceOldAgents())
                 {
-                    MessageBox.Show(ReplaceFailed, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(DashLang.T(ReplaceFailed), Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return 1;
                 }
                 UnblockTree(root);
@@ -170,9 +170,17 @@ namespace PCRemote
                 if (e.Category == Microsoft.Win32.UserPreferenceCategory.General) tray.Icon = TrayGlyph();
             };
             ContextMenuStrip menu = new ContextMenuStrip();
-            menu.Items.Add("Open dashboard", null, delegate { OpenDashboard(); });
-            menu.Items.Add("Restart agent", null, delegate { RequestRestart(); });
-            menu.Items.Add("Close PC Remote", null, delegate { RequestStop(); });
+            ToolStripItem open = menu.Items.Add("", null, delegate { OpenDashboard(); });
+            ToolStripItem restart = menu.Items.Add("", null, delegate { RequestRestart(); });
+            ToolStripItem close = menu.Items.Add("", null, delegate { RequestStop(); });
+            EventHandler name = delegate
+            {
+                open.Text = DashLang.T("Buka dashboard");
+                restart.Text = DashLang.T("Mulai ulang agent");
+                close.Text = DashLang.T("Tutup PC Remote");
+            };
+            name(null, EventArgs.Empty);
+            DashLang.Changed += name;
             tray.ContextMenuStrip = menu;
             tray.MouseClick += delegate(object sender, MouseEventArgs e)
             {
@@ -202,7 +210,7 @@ namespace PCRemote
             loop.IsBackground = true;
             loop.Start();
 
-            Notify(tray, 5000, "Running. Click here to open the dashboard (pairing code).");
+            Notify(tray, 5000, DashLang.T("PC Remote berjalan. Klik di sini untuk membuka dashboard dan kode pairing."));
             Application.Run();
 
             timer.Stop();
@@ -226,7 +234,7 @@ namespace PCRemote
             t.Start();
         }
 
-        /// "Restart agent": stop it like Close, but keep the launcher; the
+        /// "Mulai ulang agent": stop it like Close, but keep the launcher; the
         /// agent loop sees restartRequested and starts it again.
         private static void RequestRestart()
         {
@@ -523,7 +531,7 @@ namespace PCRemote
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("Could not start PC Remote: " + ex.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(DashLang.T("PC Remote belum bisa dijalankan. Sebab: {0}", ex.Message), Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
                     break;
                 }
                 lock (agentLock) agent = p;
@@ -555,7 +563,7 @@ namespace PCRemote
                 {
                     restartRequested = false;
                     quickCrashes = 0;
-                    Balloon("Restarting the agent...");
+                    Balloon(DashLang.T("Memulai ulang agent…"));
                     for (int waited = 0; waited < RestartDelayMs && !stopping; waited += 250) Thread.Sleep(250);
                     continue;
                 }
@@ -583,7 +591,7 @@ namespace PCRemote
             return Process.Start(psi);
         }
 
-        /// "Close PC Remote": ask our agent to quit, then make sure it and its
+        /// "Tutup PC Remote": ask our agent to quit, then make sure it and its
         /// own helpers (cloudflared, ffmpeg) are gone.
         private static void StopAgent()
         {

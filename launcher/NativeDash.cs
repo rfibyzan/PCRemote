@@ -3,13 +3,16 @@
 // dashboard in runtime/agent/src/index.js; layout from the mockup
 // (docs/mockups/redesign-shadcn.png, middle frame): header, update banner,
 // "Pasangkan HP" card, then two columns (HP terhubung + Log | Pengaturan +
-// Buat kode kunci baru) or one column below 860 px of content width.
+// Buat kode pairing baru) or one column below 860 px of content width.
 //
 // Apply(state) runs every 2 s. It only re-assigns texts that changed and only
 // rebuilds the device rows when the devices themselves changed (ids, names,
 // blocked), so scroll position, the selected tab, an open menu or confirm,
 // the sticky autostart error and the busy texts of running actions survive.
 // All sizes are pixels × scale; AutoScaleMode is None everywhere.
+//
+// Motion (DashMotion.cs) shows a change of state and nothing else: the 2 s
+// refresh never moves the layout, only a text that really changed swaps.
 
 using System;
 using System.Collections.Generic;
@@ -26,13 +29,19 @@ namespace PCRemote
     internal sealed class NativeDash : UserControl
     {
         private const string ConnectingText = "Menghubungkan ke agent…";
-        private const string NoAgentText = "Gagal menghubungi agent";
-        private const string RestartText = "Memuat ulang kode agent, HP tersambung lagi otomatis dalam beberapa detik";
-        private const string RestartUnsupported = "Hanya tersedia bila dijalankan lewat PCRemote.exe atau start.bat";
+        private const string StillConnectingText = "Agent belum menjawab. Klik kanan ikon PC Remote di tray, lalu pilih Mulai ulang agent.";
+        private const int StillConnectingAfter = 5; // empty polls (about 10 s)
+        private const string NoAgentText = "Agent tidak menjawab. Coba lagi sebentar lagi, atau klik Mulai ulang.";
+        private const string RestartNoAgent = "Agent tidak menjawab. Klik kanan ikon PC Remote di tray, lalu pilih Mulai ulang agent.";
+        private const string RestartText = "HP tersambung lagi sendiri dalam beberapa detik.";
+        private const string RestartUnsupported = "Hanya bisa jika PC Remote dibuka lewat PCRemote.exe atau start.bat.";
         private const string RestartRunning = "Agent berhenti, lalu dijalankan lagi…";
-        private const string RestartGaveUp = "Agent belum kembali. Cek ikon PC Remote di tray.";
+        private const string RestartGaveUp = "Agent belum kembali. Klik kanan ikon PC Remote di tray, lalu pilih Mulai ulang agent.";
+        private const string KeyText = "Semua HP yang sudah dipasangkan harus pairing ulang.";
+        private const string KeyDone = "Kode baru sudah dibuat. Pasangkan lagi HP dengan kode di atas.";
+        private const string KeyFailed = "Kode belum diganti, coba lagi. Sebab: "; // + the reason
         private const string UpdateInstalling = "Memasang, PC Remote akan mulai ulang…";
-        private const string UpdateGaveUp = "PC Remote belum kembali. Buka lagi PCRemote.exe, lihat update.log di folder PC Remote.";
+        private const string UpdateGaveUp = "PC Remote belum kembali. Buka lagi PCRemote.exe. Catatannya ada di update.log di folder PC Remote.";
         private const int RestartGiveUpTicks = 60;
         private const int UpdateGiveUpTicks = 900;
 
@@ -40,7 +49,7 @@ namespace PCRemote
 
         private readonly float scale;
         private readonly DashClient client;
-        private readonly Font fHead, fTitle, fBody, fSmall, fLabel, fCode, fMono;
+        private readonly Font fHead, fTitle, fBody, fSmall, fCode, fMono;
 
         // Scrolled surface: NativeDash scrolls `page`; `body` (everything under
         // the header) is disabled, i.e. drawn greyed, while the agent is away.
@@ -68,7 +77,7 @@ namespace PCRemote
 
         private readonly DashCard logCard;
         private readonly DashTabs tabs;
-        private readonly Panel logScroll;
+        private readonly DarkScrollPanel logScroll;
         private readonly LogView logView;
         private readonly Txt recentEmpty;
         private readonly Control recentEmptyRule;
@@ -76,10 +85,11 @@ namespace PCRemote
 
         private readonly DashCard setCard;
         private readonly Txt setTitle;
-        private readonly Control[] setRules = new Control[3];
-        private readonly Txt autoTitle, autoSub, autoNote, restartTitle, restartSub, checkTitle, checkSub;
+        private readonly Control[] setRules = new Control[4];
+        private readonly Txt autoTitle, autoSub, autoNote, restartTitle, restartSub, checkTitle, checkSub, langTitle;
         private readonly DashSwitch autoSwitch;
         private readonly DashButton restartBtn, checkBtn;
+        private readonly DashTabs langTabs;
 
         private readonly DashCard keyCard;
         private readonly Txt keyTitle, keyDesc;
@@ -96,6 +106,13 @@ namespace PCRemote
 
         private DashMenu menu;
         private bool modalOpen, hasPending, laying;
+        private int emptyPolls;
+        private bool keyBusy, keyFailed;
+        private string keyNote; // null = KeyText
+
+        // Why the last action on a phone failed, shown in that phone's row
+        // until the next action on it.
+        private readonly Dictionary<string, string> rowErrors = new Dictionary<string, string>();
         private DashState pending;
 
         private bool autoBusy;
@@ -107,18 +124,18 @@ namespace PCRemote
         private string checkNote, checkNoteBase;
         private bool updateRunning, updateProbe, updateWasDown;
         private int updateTicks;
-        private string updateNote;
+        private string updateNote, updateLabel = "Perbarui sekarang";
 
         public NativeDash(float scale, DashClient client)
         {
             this.scale = scale > 0f ? scale : 1f;
             this.client = client;
             float s = this.scale;
-            fHead = DashTheme.Ui(16.5f * s, true);
+            // 24 / 16 / 14 / 13 px, plus mono 40 (the code) and 12 (the log).
+            fHead = DashTheme.Ui(18f * s, true);
             fTitle = DashTheme.Ui(12f * s, true);
             fBody = DashTheme.Ui(10.5f * s, false);
             fSmall = DashTheme.Ui(9.75f * s, false);
-            fLabel = DashTheme.Ui(9f * s, false);
             fCode = DashTheme.Mono(30f * s, true);
             fMono = DashTheme.Mono(9f * s, false);
 
@@ -136,11 +153,13 @@ namespace PCRemote
             head = AddTxt(page, fHead, DashTheme.Text, "PC Remote");
             headSub = AddTxt(page, fSmall, DashTheme.Muted, "");
             count = new CountBadge(s);
-            count.Font = fLabel;
+            count.Font = fSmall;
             SetShown(count, false);
             page.Controls.Add(count);
-            connecting = AddTxt(page, fSmall, DashTheme.Muted, ConnectingText);
+            connecting = AddTxt(page, fSmall, DashTheme.Muted, "");
             connecting.Dot = DashTheme.Yellow;
+            connecting.Pulse = true;
+            connecting.Wrap = true;
             SetShown(connecting, false);
 
             body = new Panel();
@@ -152,95 +171,108 @@ namespace PCRemote
             banner = new Tinted(s);
             SetShown(banner, false);
             body.Controls.Add(banner);
-            bannerIcon = new GlyphIcon(s);
+            bannerIcon = new GlyphIcon(s, DashIcon.Download);
             banner.Controls.Add(bannerIcon);
             bannerTitle = AddTxt(banner, fBody, DashTheme.Text, "");
             bannerSub = AddTxt(banner, fSmall, DashTheme.Muted, "");
             bannerSub.Wrap = true;
-            bannerLink = new LinkText(s, "Catatan rilis", fBody, DashTheme.Text);
+            bannerLink = new LinkText(s, "", fBody, DashTheme.Text);
             bannerLink.Click += delegate { OpenUrl(updateUrl); };
             banner.Controls.Add(bannerLink);
-            updateBtn = new DashButton(s, "Perbarui sekarang", DashButtonKind.Primary);
+            updateBtn = new DashButton(s, "", DashButtonKind.Primary);
             updateBtn.Click += delegate { StartUpdate(); };
             banner.Controls.Add(updateBtn);
 
             // Pasangkan HP
             pairCard = AddCard();
-            pairTitle = AddTxt(pairCard, fTitle, DashTheme.Text, "Pasangkan HP");
-            pairDesc = AddTxt(pairCard, fSmall, DashTheme.Muted, "Masukkan kode sekali di HP, atau scan QR. Kode tetap sama setelah PC restart.");
+            pairTitle = AddTxt(pairCard, fTitle, DashTheme.Text, "");
+            pairDesc = AddTxt(pairCard, fSmall, DashTheme.Muted, "");
             pairDesc.Wrap = true;
-            codeLabel = AddTxt(pairCard, fSmall, DashTheme.Muted, "Kode pairing");
+            codeLabel = AddTxt(pairCard, fSmall, DashTheme.Muted, "");
             code = AddTxt(pairCard, fCode, DashTheme.Text, "");
-            copyBtn = new DashButton(s, "Salin", DashButtonKind.Outline);
+            copyBtn = new DashButton(s, "", DashButtonKind.Normal);
+            copyBtn.Icon = DashIcon.Copy;
+            copyBtn.Grows = true;
             copyBtn.Click += delegate { Copy(); };
             pairCard.Controls.Add(copyBtn);
             pairRule = AddRule(pairCard);
-            string[] labels = { "Wi-Fi lokal", "Internet", "Layar" };
             for (int i = 0; i < 3; i++)
             {
-                statusLabel[i] = AddTxt(pairCard, fLabel, DashTheme.Muted, labels[i]);
+                statusLabel[i] = AddTxt(pairCard, fSmall, DashTheme.Muted, "");
                 statusValue[i] = AddTxt(pairCard, fBody, DashTheme.Text, "");
+                statusValue[i].Swap = true;
             }
             qr = new DashQrBox(s);
             pairCard.Controls.Add(qr);
 
             // HP terhubung
             phonesCard = AddCard();
-            phonesTitle = AddTxt(phonesCard, fTitle, DashTheme.Text, "HP terhubung");
-            phonesDesc = AddTxt(phonesCard, fSmall, DashTheme.Muted, "Perangkat yang sedang memakai PC ini.");
+            phonesTitle = AddTxt(phonesCard, fTitle, DashTheme.Text, "");
+            phonesDesc = AddTxt(phonesCard, fSmall, DashTheme.Muted, "");
             phonesEmptyRule = AddRule(phonesCard);
-            phonesEmpty = AddTxt(phonesCard, fSmall, DashTheme.Muted, "Belum ada HP terhubung. Buka aplikasi dan scan QR.");
+            phonesEmpty = AddTxt(phonesCard, fSmall, DashTheme.Muted, "");
             phonesEmpty.Wrap = true;
 
             // Log koneksi | HP sebelumnya
             logCard = AddCard();
             tabs = new DashTabs(s);
-            tabs.Items = new string[] { "Log koneksi", "HP sebelumnya (0)" };
+            tabs.Items = new string[] { "", "" };
             tabs.SelectedChanged += delegate { Relayout(); };
             logCard.Controls.Add(tabs);
-            logScroll = new DarkScrollPanel();
+            logScroll = new DarkScrollPanel(s);
             logScroll.AutoScroll = true;
             logScroll.BackColor = DashTheme.Card;
             logCard.Controls.Add(logScroll);
+            logCard.Paint += delegate(object o, PaintEventArgs e) { if (Shown(logScroll)) logScroll.PaintRing(e.Graphics); };
             logView = new LogView(s, fMono, fSmall);
             logScroll.Controls.Add(logView);
             recentEmptyRule = AddRule(logCard);
-            recentEmpty = AddTxt(logCard, fSmall, DashTheme.Muted, "Belum ada.");
+            recentEmpty = AddTxt(logCard, fSmall, DashTheme.Muted, "");
+            recentEmpty.Wrap = true;
 
             // Pengaturan
             setCard = AddCard();
-            setTitle = AddTxt(setCard, fTitle, DashTheme.Text, "Pengaturan");
-            for (int i = 0; i < 3; i++) setRules[i] = AddRule(setCard);
-            autoTitle = AddTxt(setCard, fBody, DashTheme.Text, "Mulai bersama Windows");
-            autoSub = AddTxt(setCard, fSmall, DashTheme.Muted, "Tanpa prompt UAC. Ada di Task Manager › Startup.");
+            setTitle = AddTxt(setCard, fTitle, DashTheme.Text, "");
+            for (int i = 0; i < setRules.Length; i++) setRules[i] = AddRule(setCard);
+            autoTitle = AddTxt(setCard, fBody, DashTheme.Text, "");
+            autoTitle.Click += delegate { autoSwitch.Press(); }; // the label is part of the switch
+            autoSub = AddTxt(setCard, fSmall, DashTheme.Muted, "");
             autoSub.Wrap = true;
             autoNote = AddTxt(setCard, fSmall, DashTheme.Muted, "");
             autoNote.Wrap = true;
             autoSwitch = new DashSwitch(s);
-            autoSwitch.AccessibleName = "Mulai bersama Windows";
             autoSwitch.Enabled = false;
             autoSwitch.CheckedChanged += delegate { ToggleAutostart(); };
             setCard.Controls.Add(autoSwitch);
-            restartTitle = AddTxt(setCard, fBody, DashTheme.Text, "Mulai ulang agent");
+            restartTitle = AddTxt(setCard, fBody, DashTheme.Text, "");
             restartSub = AddTxt(setCard, fSmall, DashTheme.Muted, "");
             restartSub.Wrap = true;
-            restartBtn = new DashButton(s, "Mulai ulang", DashButtonKind.Outline);
+            restartSub.Swap = true;
+            restartBtn = new DashButton(s, "", DashButtonKind.Normal);
             restartBtn.Click += delegate { StartRestart(); };
             setCard.Controls.Add(restartBtn);
-            checkTitle = AddTxt(setCard, fBody, DashTheme.Text, "Pembaruan");
+            checkTitle = AddTxt(setCard, fBody, DashTheme.Text, "");
             checkSub = AddTxt(setCard, fSmall, DashTheme.Muted, "");
             checkSub.Wrap = true;
-            checkBtn = new DashButton(s, "Cek", DashButtonKind.Outline);
+            checkSub.Swap = true;
+            checkBtn = new DashButton(s, "", DashButtonKind.Normal);
             checkBtn.Click += delegate { StartCheck(); };
             setCard.Controls.Add(checkBtn);
+            langTitle = AddTxt(setCard, fBody, DashTheme.Text, "");
+            langTabs = new DashTabs(s);
+            langTabs.Choice = true;
+            langTabs.Items = DashLang.Names;
+            langTabs.Selected = DashLang.Index;
+            langTabs.SelectedChanged += delegate { DashLang.Set(DashLang.Codes[langTabs.Selected]); };
+            setCard.Controls.Add(langTabs);
 
-            // Buat kode kunci baru
+            // Buat kode pairing baru
             keyCard = AddCard();
-            keyCard.Danger = true;
-            keyTitle = AddTxt(keyCard, fTitle, DashTheme.Red, "Buat kode kunci baru");
-            keyDesc = AddTxt(keyCard, fSmall, DashTheme.Muted, "Semua HP yang sudah dipasangkan harus pairing ulang.");
+            keyTitle = AddTxt(keyCard, fTitle, DashTheme.DangerText, "");
+            keyDesc = AddTxt(keyCard, fSmall, DashTheme.Muted, "");
             keyDesc.Wrap = true;
-            keyBtn = new DashButton(s, "Buat ulang kode", DashButtonKind.Danger);
+            keyDesc.Swap = true;
+            keyBtn = new DashButton(s, "", DashButtonKind.Danger);
             keyBtn.Click += delegate { Revoke(); };
             keyCard.Controls.Add(keyBtn);
 
@@ -253,9 +285,7 @@ namespace PCRemote
             copyTimer.Tick += delegate
             {
                 copyTimer.Stop();
-                copyBtn.Kind = DashButtonKind.Outline;
-                copyBtn.Text = "Salin";
-                Relayout();
+                copyBtn.Change(DashLang.T("Salin"), DashIcon.Copy, DashButtonKind.Normal);
             };
             restartTimer = new Timer();
             restartTimer.Interval = 1000;
@@ -264,7 +294,86 @@ namespace PCRemote
             updateTimer.Interval = 1000;
             updateTimer.Tick += delegate { UpdateTick(); };
 
+            ApplyTexts();
+            DashLang.Changed += OnLanguage;
             Relayout();
+        }
+
+        // -------------------------------------------------------- language
+
+        private void OnLanguage(object sender, EventArgs e)
+        {
+            if (IsDisposed) return;
+            langTabs.Selected = DashLang.Index;
+            ApplyTexts();
+            // The rows and the log hold translated text: build them again.
+            phonesKey = recentKey = logKey = null;
+            if (last != null && body.Enabled) Apply(last);
+            Relayout();
+        }
+
+        // Every fixed text of the page. What follows the agent's state is set
+        // by Apply; notes are kept in Indonesian and translated when shown.
+        private void ApplyTexts()
+        {
+            connecting.Set(DashLang.T(emptyPolls > StillConnectingAfter ? StillConnectingText : ConnectingText));
+
+            bannerLink.Set(DashLang.T("Catatan rilis"));
+            updateBtn.Reserve = DashLang.T("Memperbarui…");
+            ShowUpdateLabel();
+
+            pairTitle.Set(DashLang.T("Pasangkan HP"));
+            pairDesc.Set(DashLang.T("Scan QR dari aplikasi di HP, atau ketik kodenya. Cukup sekali untuk setiap HP."));
+            codeLabel.Set(DashLang.T("Kode pairing"));
+            copyTimer.Stop();
+            copyBtn.Change(DashLang.T("Salin"), DashIcon.Copy, DashButtonKind.Normal);
+            copyBtn.AccessibleName = DashLang.T("Salin kode pairing");
+            statusLabel[0].Set(DashLang.T("Wi-Fi lokal"));
+            statusLabel[1].Set("Internet");
+            statusLabel[2].Set(DashLang.T("Layar"));
+            qr.AccessibleName = DashLang.T("Kode QR pairing");
+            qr.Invalidate();
+
+            phonesTitle.Set(DashLang.T("HP terhubung"));
+            phonesDesc.Set(DashLang.T("HP yang sedang memakai PC ini."));
+            phonesEmpty.Set(DashLang.T("Belum ada HP terhubung. Buka aplikasi PC Remote di HP, lalu scan QR di atas."));
+
+            tabs.AccessibleName = DashLang.T("Riwayat HP");
+            tabs.SetText(0, DashLang.T("Log koneksi"));
+            tabs.SetText(1, DashLang.T("HP sebelumnya ({0})", recentRows.Count));
+            logScroll.AccessibleName = DashLang.T("Log koneksi");
+            logView.TextsChanged();
+            recentEmpty.Set(DashLang.T("Belum ada HP lain. HP yang pernah tersambung muncul di sini."));
+
+            setTitle.Set(DashLang.T("Pengaturan"));
+            autoTitle.Set(DashLang.T("Mulai bersama Windows"));
+            autoSwitch.AccessibleName = DashLang.T("Mulai bersama Windows");
+            autoSub.Set(DashLang.T("PC Remote terbuka sendiri setelah kamu masuk ke Windows."));
+            restartTitle.Set(DashLang.T("Mulai ulang agent"));
+            restartBtn.AccessibleName = DashLang.T("Mulai ulang agent");
+            restartBtn.Reserve = DashLang.T("Mulai ulang");
+            ShowRestart();
+            checkTitle.Set(DashLang.T("Pembaruan"));
+            checkBtn.AccessibleName = DashLang.T("Cek pembaruan");
+            checkBtn.Reserve = DashLang.T("Mengecek…");
+            checkBtn.Text = DashLang.T(checkRunning ? "Mengecek…" : "Cek");
+            langTitle.Set(DashLang.T("Bahasa"));
+            langTabs.AccessibleName = DashLang.T("Bahasa dashboard");
+
+            keyTitle.Set(DashLang.T("Buat kode pairing baru"));
+            keyBtn.Text = DashLang.T("Buat kode baru");
+            ShowKeyNote();
+        }
+
+        private void ShowUpdateLabel()
+        {
+            updateBtn.Text = DashLang.T(updateRunning ? "Memperbarui…" : updateLabel);
+        }
+
+        private void ShowKeyNote()
+        {
+            keyDesc.Set(DashLang.T(keyNote ?? KeyText));
+            keyDesc.SetColor(keyFailed ? DashTheme.DangerText : DashTheme.Muted);
         }
 
         // ------------------------------------------------------------ apply
@@ -280,6 +389,8 @@ namespace PCRemote
             }
             if (s == null)
             {
+                emptyPolls++;
+                connecting.Set(DashLang.T(emptyPolls > StillConnectingAfter ? StillConnectingText : ConnectingText));
                 SetShown(connecting, true);
                 body.Enabled = false;
                 count.Enabled = false;
@@ -287,10 +398,11 @@ namespace PCRemote
                 return;
             }
             last = s;
+            emptyPolls = 0;
             SetShown(connecting, false);
 
             headSub.Set(s.Version.Length > 0 ? s.Name + " · " + s.Version : s.Name);
-            count.Set(s.Phones.Count + " HP terhubung", s.Phones.Count > 0 ? DashTheme.Green : DashTheme.Dim);
+            count.Set(DashLang.T("{0} HP terhubung", s.Phones.Count), s.Phones.Count > 0 ? DashTheme.Green : DashTheme.Dim);
             SetShown(count, true);
 
             ApplyBanner(s);
@@ -301,7 +413,7 @@ namespace PCRemote
             ApplySettings(s);
 
             creditUrl = s.CreditUrl;
-            credit.Set(s.CreditText);
+            credit.Set(DashLang.T(s.CreditText));
             SetShown(credit, s.CreditText.Length > 0);
 
             SetShown(body, true);
@@ -339,29 +451,31 @@ namespace PCRemote
             {
                 bool ok = kind == BannerKind.ResultOk;
                 Color tone = ok ? DashTheme.Green : DashTheme.Red;
-                banner.SetTone(DashTheme.Blend(tone, DashTheme.Bg, 0.1f), DashTheme.Blend(tone, DashTheme.Bg, 0.4f));
+                banner.SetTone(DashTheme.Blend(tone, DashTheme.Bg, 0.14f));
                 bannerTag = s.UpdateResult.Tag;
                 bannerTitle.Set(ok
-                    ? "PC Remote diperbarui ke " + bannerTag + " ✓"
-                    : "Pembaruan ke " + bannerTag + " gagal, versi lama dipakai lagi. Lihat update.log di folder PC Remote.");
+                    ? DashLang.T("PC Remote sudah diperbarui ke {0}", bannerTag)
+                    : DashLang.T("Pembaruan ke {0} gagal, jadi versi lama dipakai lagi. Sebabnya ada di update.log di folder PC Remote.", bannerTag));
                 bannerTitle.Wrap = true;
-                SetShown(bannerIcon, false);
+                bannerIcon.Set(ok ? DashIcon.Check : DashIcon.Alert, ok ? DashTheme.Green : DashTheme.DangerText);
+                SetShown(bannerIcon, true);
                 SetShown(bannerSub, false);
                 SetShown(bannerLink, false);
                 SetShown(updateBtn, false);
             }
             else if (kind == BannerKind.Update)
             {
-                banner.SetTone(DashTheme.Card, DashTheme.Line);
+                banner.SetTone(DashTheme.Card);
+                bannerIcon.Set(DashIcon.Download, DashTheme.Text);
                 if (s.Update != null && !updateRunning)
                 {
                     bannerTag = s.Update.Tag;
                     updateUrl = s.Update.Url;
                     SetShown(updateBtn, s.Update.Size > 0);
                     SetShown(bannerSub, s.Update.Size > 0 || updateNote != null);
-                    bannerSub.Set(updateNote ?? "Unduh dan pasang otomatis (" + DashText.SizeMb(s.Update.Size) + " MB). Pengaturan dan pairing tetap.");
+                    bannerSub.Set(updateNote != null ? DashLang.T(updateNote) : DashLang.T("Unduh dan pasang otomatis ({0} MB). Pengaturan dan pairing tetap.", DashText.SizeMb(s.Update.Size)));
                 }
-                bannerTitle.Set("Versi baru " + bannerTag + " tersedia");
+                bannerTitle.Set(DashLang.T("Versi baru {0} tersedia", bannerTag));
                 bannerTitle.Wrap = false;
                 SetShown(bannerIcon, true);
                 SetShown(bannerLink, updateUrl.Length > 0);
@@ -373,11 +487,11 @@ namespace PCRemote
             codeRaw = s.CodeRaw;
             code.Set(s.Code);
             copyBtn.Enabled = s.CodeRaw.Length > 0;
-            statusValue[0].Set(s.Lan ? (s.Ip.Length > 0 ? "Siap · " + s.Ip : "Siap") : "Belum ada jaringan");
+            statusValue[0].Set(s.Lan ? (s.Ip.Length > 0 ? DashLang.T("Siap · {0}", s.Ip) : DashLang.T("Siap")) : DashLang.T("Belum ada jaringan"));
             statusValue[0].Dot = s.Lan ? DashTheme.Green : DashTheme.Yellow;
-            statusValue[1].Set(s.Internet ? "Siap" : "Menyiapkan…");
+            statusValue[1].Set(DashText.InternetText(s.Internet, s.Tunnel));
             statusValue[1].Dot = s.Internet ? DashTheme.Green : DashTheme.Yellow;
-            statusValue[2].Set(s.Monitors + " monitor");
+            statusValue[2].Set(DashLang.T("{0} monitor", s.Monitors));
             qr.Qr = s.Qr;
         }
 
@@ -393,7 +507,7 @@ namespace PCRemote
                 foreach (DashPhone p in s.Phones) phoneRows.Add(NewRow(phonesCard, p, true));
                 phonesCard.ResumeLayout(false);
             }
-            for (int i = 0; i < phoneRows.Count; i++) phoneRows[i].Meta.Set(DashText.OnlineLine(s.Phones[i], s.Now));
+            for (int i = 0; i < phoneRows.Count; i++) SetMeta(phoneRows[i], s.Phones[i], DashText.OnlineLine(s.Phones[i], s.Now));
             SetShown(phonesEmpty, phoneRows.Count == 0);
             SetShown(phonesEmptyRule, phoneRows.Count == 0);
         }
@@ -410,8 +524,16 @@ namespace PCRemote
                 foreach (DashPhone d in s.Recent) recentRows.Add(NewRow(logCard, d, false));
                 logCard.ResumeLayout(false);
             }
-            for (int i = 0; i < recentRows.Count; i++) recentRows[i].Meta.Set(DashText.RecentLine(s.Recent[i], s.Now));
-            tabs.SetText(1, "HP sebelumnya (" + s.Recent.Count + ")");
+            for (int i = 0; i < recentRows.Count; i++) SetMeta(recentRows[i], s.Recent[i], DashText.RecentLine(s.Recent[i], s.Now));
+            tabs.SetText(1, DashLang.T("HP sebelumnya ({0})", s.Recent.Count));
+        }
+
+        private void SetMeta(Row r, DashPhone p, string line)
+        {
+            string error;
+            bool failed = rowErrors.TryGetValue(p.Id, out error);
+            r.Meta.Set(failed ? DashLang.T(error) : DashText.Unbroken(line));
+            r.Meta.SetColor(failed ? DashTheme.DangerText : DashTheme.Muted);
         }
 
         private void ApplyLog(DashState s)
@@ -427,7 +549,7 @@ namespace PCRemote
                 DashLog l = s.Log[i];
                 LogLine line = new LogLine();
                 line.Time = l.Ts > 0 ? DashText.Clock(l.Ts) : "";
-                line.Text = l.Text;
+                line.Text = DashLang.T(l.Text);
                 line.Color = l.Kind == "ok" ? DashTheme.Green : l.Kind == "warn" ? DashTheme.Yellow : DashTheme.Text;
                 lines.Add(line);
             }
@@ -445,7 +567,7 @@ namespace PCRemote
             if (restartNote != null && restartNoteClears) restartNote = null;
             ShowRestart();
             if (checkNote != null && checkNoteBase != s.CheckText) checkNote = null;
-            checkSub.Set(checkNote ?? s.CheckText);
+            checkSub.Set(DashLang.T(checkNote ?? s.CheckText));
             checkBtn.Enabled = s.Version.Length > 0;
         }
 
@@ -453,13 +575,13 @@ namespace PCRemote
         {
             if (autoError != null)
             {
-                autoNote.Set(autoError);
-                autoNote.SetColor(DashTheme.Red);
+                autoNote.Set(DashLang.T(autoError));
+                autoNote.SetColor(DashTheme.DangerText);
             }
             else
             {
-                autoNote.Set(a.On ? a.Note : a.Reason);
-                autoNote.SetColor(a.Available ? DashTheme.Muted : DashTheme.Red);
+                autoNote.Set(DashLang.T(a.On ? a.Note : a.Reason));
+                autoNote.SetColor(a.Available ? DashTheme.Muted : DashTheme.DangerText);
             }
             SetShown(autoNote, autoNote.Text.Length > 0);
         }
@@ -467,7 +589,8 @@ namespace PCRemote
         private void ShowRestart()
         {
             bool supported = last != null && last.RestartSupported;
-            restartSub.Set(restartRunning ? RestartRunning : restartNote ?? (supported ? RestartText : RestartUnsupported));
+            restartSub.Set(DashLang.T(restartRunning ? RestartRunning : restartNote ?? (supported ? RestartText : RestartUnsupported)));
+            restartBtn.Text = DashLang.T(restartRunning ? "Memulai…" : "Mulai ulang");
             if (!restartRunning) restartBtn.Enabled = supported;
         }
 
@@ -525,35 +648,43 @@ namespace PCRemote
             r.Icon = new PhoneIcon(scale, online);
             card.Controls.Add(r.Icon);
             r.Name = AddTxt(card, fBody, DashTheme.Text, name);
+            r.Name.Wrap = true;
             r.Meta = AddTxt(card, fSmall, DashTheme.Muted, "");
+            r.Meta.Wrap = true;
             if (online)
             {
-                DashButton kick = new DashButton(scale, "Putuskan", DashButtonKind.Outline);
+                DashButton kick = new DashButton(scale, DashLang.T("Putuskan"), DashButtonKind.Normal);
+                kick.AccessibleName = DashLang.T("Putuskan {0}", name);
                 kick.Click += delegate { Device("kick", id, kick); };
-                DashButton more = new DashButton(scale, "⋯", DashButtonKind.Outline);
+                DashButton more = new DashButton(scale, "", DashButtonKind.Normal);
+                more.Icon = DashIcon.More;
                 more.AutoWidth = false;
                 more.Width = Px(36);
-                more.AccessibleName = "Lainnya";
+                more.AccessibleName = DashLang.T("Aksi lain untuk {0}", name);
                 more.Click += delegate { ShowMenu(more, id, name); };
                 r.B1 = kick;
                 r.B2 = more;
             }
             else
             {
-                r.Meta.Badge = p.Blocked ? "Diblokir" : "";
+                r.Meta.Badge = p.Blocked ? DashLang.T("Diblokir") : "";
                 DashButton b1;
                 if (p.Blocked)
                 {
-                    b1 = new DashButton(scale, "Buka blokir", DashButtonKind.Outline);
+                    b1 = new DashButton(scale, DashLang.T("Buka blokir"), DashButtonKind.Normal);
+                    b1.AccessibleName = DashLang.T("Buka blokir {0}", name);
                     b1.Click += delegate { Device("unblock", id, b1); };
                 }
                 else
                 {
-                    b1 = new DashButton(scale, "Blokir", DashButtonKind.Danger);
+                    b1 = new DashButton(scale, DashLang.T("Blokir"), DashButtonKind.Quiet);
+                    b1.AccessibleName = DashLang.T("Blokir {0}", name);
                     b1.Click += delegate { Block(id, name); };
                 }
-                DashButton forget = new DashButton(scale, "Hapus", DashButtonKind.Outline);
-                forget.Click += delegate { Forget(id, name); };
+                bool blocked = p.Blocked;
+                DashButton forget = new DashButton(scale, DashLang.T("Hapus"), DashButtonKind.Normal);
+                forget.AccessibleName = DashLang.T("Hapus {0} dari daftar", name);
+                forget.Click += delegate { Forget(id, name, blocked); };
                 r.B1 = b1;
                 r.B2 = forget;
             }
@@ -579,6 +710,21 @@ namespace PCRemote
         {
             base.OnHandleCreated(e);
             Native.DarkScrollbars(Handle);
+        }
+
+        // Page Up/Down and Ctrl+Home/End scroll the page; Tab already brings a
+        // focused control into view.
+        protected override bool ProcessDialogKey(Keys key)
+        {
+            int y = -AutoScrollPosition.Y;
+            int view = Math.Max(Px(80), ClientSize.Height - Px(60));
+            if (key == Keys.PageDown) y += view;
+            else if (key == Keys.PageUp) y -= view;
+            else if (key == (Keys.Control | Keys.Home)) y = 0;
+            else if (key == (Keys.Control | Keys.End)) y = page.Height;
+            else return base.ProcessDialogKey(key);
+            AutoScrollPosition = new Point(0, Math.Max(0, y));
+            return true;
         }
 
         // Page width = the control width, minus the scroll bar when the page
@@ -617,10 +763,10 @@ namespace PCRemote
             int x0 = (w - cw) / 2;
             int y = Px(32);
 
-            int badgeW = Shown(count) ? count.PreferredWidth : 0;
+            int badgeW = Shown(count) ? count.PreferredWidth : 0, badgeH = Px(28);
             int titleH = LineH(fHead) + Px(4);
             head.SetBounds(x0, y, Math.Max(0, cw - badgeW - Px(16)), titleH);
-            if (Shown(count)) count.SetBounds(x0 + cw - badgeW, y + (titleH - Px(22)) / 2, badgeW, Px(22));
+            if (Shown(count)) count.SetBounds(x0 + cw - badgeW, y + (titleH - badgeH) / 2, badgeW, badgeH);
             y += titleH + Px(2);
             int subH = LineH(fSmall);
             headSub.SetBounds(x0, y, cw, subH);
@@ -628,7 +774,7 @@ namespace PCRemote
 
             if (Shown(connecting))
             {
-                int ch = LineH(fSmall);
+                int ch = connecting.Measure(cw);
                 connecting.SetBounds(x0, y, cw, ch);
                 y += ch + Px(16);
             }
@@ -701,13 +847,15 @@ namespace PCRemote
             int padX = Px(20), padY = Px(16);
             if (bannerKind != BannerKind.Update)
             {
-                int tw = bw - 2 * padX;
+                int rx = padX + Px(20) + Px(12);
+                int tw = bw - rx - padX;
                 int th = bannerTitle.Measure(tw);
-                bannerTitle.SetBounds(padX, padY, tw, th);
+                bannerIcon.SetBounds(padX, padY + (LineH(fBody) - Px(20)) / 2, Px(20), Px(20));
+                bannerTitle.SetBounds(rx, padY, tw, th);
                 return th + 2 * padY;
             }
             int icon = Px(20);
-            int tx = padX + icon + Px(14);
+            int tx = padX + icon + Px(12);
             int actW = 0;
             if (Shown(bannerLink)) actW += bannerLink.PreferredWidth;
             if (Shown(updateBtn)) actW += (actW > 0 ? Px(16) : 0) + updateBtn.Width;
@@ -812,7 +960,7 @@ namespace PCRemote
         // next one does not fit. Returns the bottom (or the height when !place).
         private int StatusRows(int width, int x0, int y0, bool place)
         {
-            int lh = LineH(fLabel), vh = LineH(fBody);
+            int lh = LineH(fSmall), vh = LineH(fBody);
             int colH = lh + Px(6) + vh;
             int x = 0, y = 0;
             for (int i = 0; i < 3; i++)
@@ -875,17 +1023,22 @@ namespace PCRemote
             r.Rule.SetBounds(b, y, w - 2 * b, b);
             y += b + Px(16);
             int icon = Px(36);
-            int nh = LineH(fBody), mh = Math.Max(LineH(fSmall), r.Meta.Badge.Length > 0 ? Px(20) : 0);
-            int textH = nh + Px(2) + mh;
-            int h = Math.Max(icon, Math.Max(textH, r.B1.Height));
-            r.Icon.SetBounds(p, y + (h - icon) / 2, icon, icon);
-            int bx = w - p - r.B2.Width;
-            r.B2.Location = new Point(bx, y + (h - r.B2.Height) / 2);
-            bx -= Px(8) + r.B1.Width;
-            r.B1.Location = new Point(bx, y + (h - r.B1.Height) / 2);
+            // Name and details wrap instead of ending in "…". On a very narrow
+            // window the buttons move under the text.
             int tx = p + icon + Px(12);
-            int tw = Math.Max(0, bx - Px(16) - tx);
-            int ty = y + (h - textH) / 2;
+            int acts = r.B1.Width + Px(8) + r.B2.Width;
+            int tw = w - p - acts - Px(16) - tx;
+            bool stacked = tw < Px(150);
+            if (stacked) tw = w - p - tx;
+            int nh = r.Name.Measure(tw), mh = r.Meta.Measure(tw);
+            int textH = nh + Px(2) + mh;
+            int h = stacked ? textH + Px(12) + r.B1.Height : Math.Max(icon, Math.Max(textH, r.B1.Height));
+            int ty = stacked ? y : y + (h - textH) / 2;
+            int by = stacked ? y + textH + Px(12) : y + (h - r.B1.Height) / 2;
+            int bx = stacked ? tx : w - p - acts;
+            r.Icon.SetBounds(p, stacked ? y : y + (h - icon) / 2, icon, icon);
+            r.B1.Location = new Point(bx, by);
+            r.B2.Location = new Point(bx + r.B1.Width + Px(8), by);
             r.Name.SetBounds(tx, ty, tw, nh);
             r.Meta.SetBounds(tx, ty + nh + Px(2), tw, mh);
             return y + h + Px(16);
@@ -912,6 +1065,7 @@ namespace PCRemote
                     full = logView.Measure(vw);
                 }
                 int h = Math.Min(full, maxH);
+                logScroll.TabStop = full > maxH;
                 logScroll.SetBounds(p, y, inner, h);
                 logView.Size = new Size(vw, full);
                 return y + h + p - Px(4);
@@ -933,7 +1087,7 @@ namespace PCRemote
             y = SettingRow(0, w, y, autoTitle, autoSub, Shown(autoNote) ? autoNote : null, autoSwitch);
             y = SettingRow(1, w, y, restartTitle, restartSub, null, restartBtn);
             y = SettingRow(2, w, y, checkTitle, checkSub, null, checkBtn);
-            return y;
+            return SettingRow(3, w, y, langTitle, null, null, langTabs);
         }
 
         private int SettingRow(int i, int w, int y, Txt title, Txt sub, Txt extra, Control right)
@@ -943,16 +1097,15 @@ namespace PCRemote
             y += b + Px(16);
             int tw = Math.Max(Px(80), w - 2 * p - right.Width - Px(16));
             int th = LineH(fBody);
-            int sh = sub.Measure(tw);
+            int sh = sub != null ? Px(3) + sub.Measure(tw) : 0;
             int eh = extra != null ? extra.Measure(tw) : 0;
-            int textH = th + Px(3) + sh + (eh > 0 ? Px(4) + eh : 0);
+            int textH = th + sh + (eh > 0 ? Px(4) + eh : 0);
             int h = Math.Max(textH, right.Height);
             int ty = y + (h - textH) / 2;
             title.SetBounds(p, ty, tw, th);
-            ty += th + Px(3);
-            sub.SetBounds(p, ty, tw, sh);
-            if (extra != null) extra.SetBounds(p, ty + sh + Px(4), tw, eh);
-            right.Location = new Point(w - p - right.Width, y + (Math.Min(h, th + Px(3) + sh) - right.Height) / 2);
+            if (sub != null) sub.SetBounds(p, ty + th + Px(3), tw, sh - Px(3));
+            if (extra != null) extra.SetBounds(p, ty + th + sh + Px(4), tw, eh);
+            right.Location = new Point(w - p - right.Width, y + ((sub != null ? Math.Min(h, th + sh) : h) - right.Height) / 2);
             if (right.Top < y) right.Top = y;
             return y + h + Px(18);
         }
@@ -975,13 +1128,17 @@ namespace PCRemote
             }
             catch
             {
+                // Another program holds the clipboard; it usually lets go at once.
+                copyTimer.Stop();
+                copyBtn.Change(DashLang.T("Coba lagi"), DashIcon.Alert, DashButtonKind.Normal);
+                DashSpeech.Say(this, DashLang.T("Kode belum tersalin. Coba lagi."));
+                copyTimer.Start();
                 return;
             }
             // Same button, so keyboard focus stays on it (like the HTML).
             copyTimer.Stop();
-            copyBtn.Kind = DashButtonKind.Success;
-            copyBtn.Text = "Tersalin ✓";
-            Relayout();
+            copyBtn.Change(DashLang.T("Tersalin"), DashIcon.Check, DashButtonKind.Success);
+            DashSpeech.Say(this, DashLang.T("Kode pairing tersalin"));
             copyTimer.Start();
         }
 
@@ -989,24 +1146,43 @@ namespace PCRemote
         {
             if (client == null) return;
             if (b != null) b.Busy = true;
+            rowErrors.Remove(id);
             client.Post(this, "/api/device/" + action, Json("id", id), delegate(IDictionary<string, object> r)
             {
                 if (b != null && !b.IsDisposed) b.Busy = false;
+                if (r == null || IsFalse(r))
+                {
+                    rowErrors[id] = FailedText(action) + (r == null ? " Agent tidak menjawab, coba lagi." : " Sebab: " + ErrorText(r) + ". Coba lagi.");
+                    DashSpeech.Say(this, DashLang.T(rowErrors[id]));
+                    if (last != null) Apply(last);
+                }
                 client.RefreshNow();
             });
+        }
+
+        private static string FailedText(string action)
+        {
+            if (action == "kick") return "Belum terputus.";
+            if (action == "block") return "Belum diblokir.";
+            if (action == "unblock") return "Blokir belum dibuka.";
+            return "Belum dihapus.";
         }
 
         private void Block(string id, string name)
         {
             if (client == null) return;
-            if (!Ask("Blokir " + name + "?", "HP ini tidak bisa konek sampai dibuka blokirnya.", "Blokir", true)) return;
+            if (!Ask(DashLang.T("Blokir {0}?", name), DashLang.T("HP ini terputus dan tidak bisa tersambung lagi sampai blokirnya dibuka."), DashLang.T("Blokir HP"), true)) return;
             Device("block", id, null);
         }
 
-        private void Forget(string id, string name)
+        // The agent forgets the block together with the phone.
+        private void Forget(string id, string name, bool blocked)
         {
             if (client == null) return;
-            if (!Ask("Hapus " + name + " dari daftar?", "", "Hapus", true)) return;
+            string text = blocked
+                ? DashLang.T("Blokirnya ikut terhapus, jadi HP ini bisa tersambung lagi dengan kode pairing.")
+                : DashLang.T("HP ini muncul lagi di daftar kalau nanti tersambung.");
+            if (!Ask(DashLang.T("Hapus {0} dari daftar?", name), text, DashLang.T("Hapus HP"), true)) return;
             Device("forget", id, null);
         }
 
@@ -1024,7 +1200,7 @@ namespace PCRemote
                 menu.Items.RemoveAt(0);
                 it.Dispose();
             }
-            menu.Add("Blokir", true, delegate { Block(id, name); });
+            menu.Add(DashLang.T("Blokir"), true, delegate { Block(id, name); });
             menu.ShowBelow(anchor);
         }
 
@@ -1063,7 +1239,7 @@ namespace PCRemote
                 return;
             }
             autoBusy = true;
-            autoSwitch.Enabled = false;
+            autoSwitch.Busy = true;
             autoError = null;
             if (last != null) ShowAutoNote(last.Autostart);
             Relayout();
@@ -1079,7 +1255,7 @@ namespace PCRemote
                 }
                 else
                 {
-                    if (!IsOk(r)) autoError = "Gagal: " + ErrorText(r);
+                    if (!IsOk(r)) autoError = "Belum berubah, coba lagi. Sebab: " + ErrorText(r);
                     IDictionary<string, object> o = Get(r, "autostart") as IDictionary<string, object>;
                     if (o != null)
                     {
@@ -1093,6 +1269,7 @@ namespace PCRemote
                         a.On = want;
                     }
                 }
+                autoSwitch.Busy = false;
                 autoSwitch.Checked = a.On;
                 autoSwitch.Enabled = a.Available;
                 ShowAutoNote(a);
@@ -1106,14 +1283,13 @@ namespace PCRemote
             if (client == null || restartRunning) return;
             restartRunning = true;
             restartNote = null;
-            restartBtn.Text = "Memulai ulang…";
             restartBtn.Busy = true;
             ShowRestart();
             Relayout();
             client.Post(this, "/api/restart", "{}", delegate(IDictionary<string, object> r)
             {
-                if (r == null) EndRestart(NoAgentText, false);
-                else if (IsFalse(r)) EndRestart("Gagal: " + ErrorText(r), false);
+                if (r == null) EndRestart(RestartNoAgent, false);
+                else if (IsFalse(r)) EndRestart("Belum dimulai ulang, coba lagi. Sebab: " + ErrorText(r), false);
                 else
                 {
                     restartTicks = 0;
@@ -1153,7 +1329,6 @@ namespace PCRemote
             restartNote = note;
             restartNoteClears = clearsOnData;
             restartBtn.Busy = false;
-            restartBtn.Text = "Mulai ulang";
             ShowRestart();
             Relayout();
         }
@@ -1162,25 +1337,25 @@ namespace PCRemote
         {
             if (client == null || checkRunning) return;
             checkRunning = true;
-            checkBtn.Text = "Mengecek…";
+            checkBtn.Text = DashLang.T("Mengecek…");
             checkBtn.Busy = true;
             Relayout();
             client.Post(this, "/api/update/check", "{}", delegate(IDictionary<string, object> r)
             {
                 checkRunning = false;
                 checkBtn.Busy = false;
-                checkBtn.Text = "Cek";
+                checkBtn.Text = DashLang.T("Cek");
                 string note;
                 if (r == null) note = NoAgentText;
                 else
                 {
                     string t = Str(r, "text");
-                    note = t.Length > 0 ? t : "Gagal mengecek";
+                    note = t.Length > 0 ? t : "Belum bisa mengecek. Periksa internet PC, lalu coba lagi.";
                     if (Get(r, "update") != null) client.RefreshNow();
                 }
                 checkNote = note;
                 checkNoteBase = last != null ? last.CheckText : "";
-                checkSub.Set(note);
+                checkSub.Set(DashLang.T(note));
                 Relayout();
             });
         }
@@ -1189,16 +1364,16 @@ namespace PCRemote
         {
             if (client == null || updateRunning) return;
             string tag = bannerTag;
-            if (!Ask("Perbarui PC Remote ke " + tag + "?", "HP akan terputus sebentar, lalu tersambung lagi otomatis.", "Perbarui sekarang", false)) return;
+            if (!Ask(DashLang.T("Perbarui PC Remote ke {0}?", tag), DashLang.T("HP akan terputus sebentar, lalu tersambung lagi otomatis."), DashLang.T("Perbarui sekarang"), false)) return;
             if (updateRunning) return;
             updateRunning = true;
-            updateBtn.Text = "Memperbarui…";
+            ShowUpdateLabel();
             updateBtn.Busy = true;
             Relayout();
             client.Post(this, "/api/update", "{}", delegate(IDictionary<string, object> r)
             {
                 if (r == null) EndUpdate(NoAgentText, "Perbarui sekarang");
-                else if (IsFalse(r)) EndUpdate("Gagal: " + ErrorText(r), "Perbarui sekarang");
+                else if (IsFalse(r)) EndUpdate("Belum diperbarui, coba lagi. Sebab: " + ErrorText(r), "Perbarui sekarang");
                 else
                 {
                     updateTicks = 0;
@@ -1251,7 +1426,7 @@ namespace PCRemote
         {
             updateNote = text;
             SetShown(bannerSub, true);
-            bannerSub.Set(text);
+            bannerSub.Set(DashLang.T(text));
             Relayout();
         }
 
@@ -1260,7 +1435,8 @@ namespace PCRemote
             updateTimer.Stop();
             updateRunning = false;
             updateBtn.Busy = false;
-            updateBtn.Text = label;
+            updateLabel = label;
+            ShowUpdateLabel();
             updateNote = note;
             if (note != null) SetUpdateNote(note);
             else if (last != null) ApplyBanner(last);
@@ -1269,12 +1445,17 @@ namespace PCRemote
 
         private void Revoke()
         {
-            if (client == null || keyBtn.Busy) return;
-            if (!Ask("Buat kode kunci baru", "Semua HP harus pairing ulang dengan kode baru. Lanjutkan?", "Buat ulang kode", true)) return;
-            keyBtn.Busy = true;
+            if (client == null || keyBusy) return;
+            if (!Ask(DashLang.T("Buat kode pairing baru?"), DashLang.T("Kode lama langsung tidak berlaku. Semua HP terputus dan harus dipasangkan lagi dengan kode baru."), DashLang.T("Buat kode baru"), true)) return;
+            keyBusy = keyBtn.Busy = true;
             client.Post(this, "/revoke", "{}", delegate(IDictionary<string, object> r)
             {
-                keyBtn.Busy = false;
+                keyBusy = keyBtn.Busy = false;
+                keyFailed = r == null || IsFalse(r);
+                keyNote = keyFailed ? KeyFailed + (r == null ? "agent tidak menjawab" : ErrorText(r)) : KeyDone;
+                ShowKeyNote();
+                DashSpeech.Say(this, DashLang.T(keyNote));
+                Relayout();
                 client.RefreshNow();
             });
         }
@@ -1359,6 +1540,7 @@ namespace PCRemote
         {
             if (disposing)
             {
+                DashLang.Changed -= OnLanguage;
                 copyTimer.Dispose();
                 restartTimer.Dispose();
                 updateTimer.Dispose();
@@ -1375,7 +1557,9 @@ namespace PCRemote
 
         // Painted text: one line with end ellipsis, or word-wrapped. Optional
         // status dot or red badge ("Diblokir") before the text. Greyed when
-        // disabled (e.g. through `body` while the agent is away).
+        // disabled (e.g. through `body` while the agent is away). Swap = a new
+        // text swaps in instead of just appearing; Pulse = the dot breathes,
+        // for something that is still being tried.
         private sealed class Txt : DashPainted
         {
             private const TextFormatFlags WrapFlags = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl
@@ -1383,11 +1567,15 @@ namespace PCRemote
 
             private Color color;
             private Color dot = Color.Empty;
-            private string badge = "";
-            public bool Wrap;
+            private string badge = "", shownText = "", oldText = "";
+            private readonly DashTween swapT;
+            private long pulseFrom;
+            public bool Wrap, Swap, Pulse;
 
             public Txt(float scale, Font font, Color color) : base(scale)
             {
+                swapT = NewTween(1);
+                AccessibleRole = AccessibleRole.StaticText;
                 this.color = color;
                 Font = font;
                 TabStop = false;
@@ -1401,7 +1589,7 @@ namespace PCRemote
             {
                 int h;
                 if (lineHeights.TryGetValue(f, out h)) return h;
-                h = TextRenderer.MeasureText("Ag", f, new Size(int.MaxValue, int.MaxValue),
+                h = DashPaint.Measure("Ag", f, int.MaxValue,
                     TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Height;
                 lineHeights[f] = h;
                 return h;
@@ -1456,7 +1644,7 @@ namespace PCRemote
 
             private Font BadgeFont
             {
-                get { return DashTheme.Ui(9f * scale, false); }
+                get { return DashTheme.Ui(9.75f * scale, false); }
             }
 
             private int BadgeWidth
@@ -1473,13 +1661,41 @@ namespace PCRemote
             {
                 if (!Wrap || Text.Length == 0) return LineHeight(Font);
                 int w = Math.Max(1, width - Lead);
-                return TextRenderer.MeasureText(Text, Font, new Size(w, int.MaxValue), WrapFlags).Height;
+                return BadgeDrop + DashPaint.Measure(Text, Font, w, WrapFlags).Height;
+            }
+
+            // The badge is taller than a text line: the text starts this much
+            // lower, so its first line sits in the middle of the badge.
+            private int BadgeDrop
+            {
+                get { return badge.Length > 0 && Wrap ? Math.Max(0, (Px(20) - LineHeight(Font)) / 2) : 0; }
             }
 
             protected override void OnTextChanged(EventArgs e)
             {
                 base.OnTextChanged(e);
+                oldText = shownText;
+                shownText = Text;
+                if (Swap && oldText.Length > 0)
+                {
+                    swapT.Jump(0);
+                    Go(swapT, 1, DashMotion.SwapMs, false);
+                }
                 Invalidate();
+            }
+
+            protected override void OnVisibleChanged(EventArgs e)
+            {
+                base.OnVisibleChanged(e);
+                if (!Pulse || !Visible) return;
+                pulseFrom = DashMotion.Clock();
+                DashMotion.Run(this);
+            }
+
+            public override bool StepMotion(long now)
+            {
+                bool more = base.StepMotion(now);
+                return more || (Pulse && Visible && !IsDisposed && !DashMotion.Reduced);
             }
 
             protected override void Draw(Graphics g)
@@ -1490,22 +1706,21 @@ namespace PCRemote
                 if (!dot.IsEmpty)
                 {
                     int d = Px(8);
-                    DashDot.Draw(g, x, (lh - d) / 2f, d, Dim(dot, dimmed));
+                    float on = Pulse && !DashMotion.Reduced ? DashMotion.Pulse(Math.Max(0, DashMotion.Clock() - pulseFrom)) : 1f;
+                    DashDot.Draw(g, x, (lh - d) / 2f, d, DashTheme.Mix(BackColor, Dim(dot, dimmed), on));
                     x += d + Px(8);
                 }
                 if (badge.Length > 0)
                 {
                     int bw = BadgeWidth, bh = Math.Min(Height, Px(20));
-                    Rectangle br = new Rectangle(x, (Height - bh) / 2, bw, bh);
+                    Rectangle br = new Rectangle(x, Wrap ? 0 : (Height - bh) / 2, bw, bh);
                     Color fill = Dim(DashTheme.Blend(DashTheme.Red, BackColor, 0.14f), dimmed);
                     DashPaint.Box(g, br, Px(6), fill, fill, 0);
-                    TextRenderer.DrawText(g, badge, BadgeFont, br, Dim(DashTheme.Red, dimmed), DashPaint.OneLine | TextFormatFlags.HorizontalCenter);
+                    TextRenderer.DrawText(g, badge, BadgeFont, br, Dim(DashTheme.DangerText, dimmed), DashPaint.OneLine | TextFormatFlags.HorizontalCenter);
                     x += bw + Px(8);
                 }
-                Rectangle r = new Rectangle(x, 0, Math.Max(0, Width - x), Height);
-                Color c = Dim(color, dimmed);
-                if (Wrap) TextRenderer.DrawText(g, Text, Font, r, c, WrapFlags);
-                else TextRenderer.DrawText(g, Text, Font, r, c, DashPaint.OneLine);
+                Rectangle r = new Rectangle(x, BadgeDrop, Math.Max(0, Width - x), Height - BadgeDrop);
+                DashPaint.SwapText(g, oldText, Text, swapT.Value, Font, r, Dim(color, dimmed), BackColor, Wrap ? WrapFlags : DashPaint.OneLine, scale);
             }
         }
 
@@ -1571,9 +1786,13 @@ namespace PCRemote
         private sealed class CountBadge : DashPainted
         {
             private Color dot = DashTheme.Dim;
+            private readonly DashTween swapT;
+            private string shownText = "", oldText = "";
 
             public CountBadge(float scale) : base(scale)
             {
+                swapT = NewTween(1);
+                AccessibleRole = AccessibleRole.StaticText;
                 TabStop = false;
                 SetStyle(ControlStyles.Selectable, false);
             }
@@ -1590,23 +1809,27 @@ namespace PCRemote
 
             public int PreferredWidth
             {
-                get { return Px(10) + Px(6) + Px(6) + DashPaint.TextWidth(Text, Font) + Px(10); }
+                get { return Px(12) + Px(8) + Px(8) + DashPaint.TextWidth(Text, Font) + Px(12); }
             }
 
             protected override void OnTextChanged(EventArgs e)
             {
                 base.OnTextChanged(e);
-                Invalidate();
+                oldText = shownText;
+                shownText = Text;
+                swapT.Jump(oldText.Length > 0 ? 0 : 1);
+                Go(swapT, 1, DashMotion.SwapMs, false);
             }
 
             protected override void Draw(Graphics g)
             {
                 Rectangle r = new Rectangle(Point.Empty, ClientSize);
-                DashPaint.Box(g, r, Px(6), BackColor, DashTheme.Line, DashTheme.BorderPx(scale));
-                int d = Px(6);
-                DashDot.Draw(g, Px(10), (Height - d) / 2f, d, Dim(dot, !Enabled));
-                Rectangle tr = new Rectangle(Px(10) + d + Px(6), 0, Width - Px(10) - d - Px(6), Height);
-                TextRenderer.DrawText(g, Text, Font, tr, Dim(DashTheme.Text, !Enabled), DashPaint.OneLine);
+                Color fill = Dim(DashTheme.Card, !Enabled);
+                DashPaint.Box(g, r, Px(8), fill, fill, 0);
+                int d = Px(8);
+                DashDot.Draw(g, Px(12), (Height - d) / 2f, d, Dim(dot, !Enabled));
+                Rectangle tr = new Rectangle(Px(12) + d + Px(8), 0, Width - Px(12) - d - Px(8), Height);
+                DashPaint.SwapText(g, oldText, Text, swapT.Value, Font, tr, Dim(DashTheme.Text, !Enabled), fill, DashPaint.OneLine, scale);
             }
         }
 
@@ -1626,7 +1849,7 @@ namespace PCRemote
             {
                 bool dimmed = !Enabled;
                 Rectangle r = new Rectangle(Point.Empty, ClientSize);
-                Color box = Dim(DashTheme.Line, dimmed);
+                Color box = Dim(DashTheme.Raised, dimmed);
                 DashPaint.Box(g, r, Px(8), box, box, 0);
                 float pw = Math.Max(1.5f, 1.5f * scale);
                 float w = 12f * scale, h = 18f * scale;
@@ -1642,35 +1865,37 @@ namespace PCRemote
             }
         }
 
-        // Download glyph of the update banner.
+        // Icon of the banner: download, check or alert.
         private sealed class GlyphIcon : DashPainted
         {
-            public GlyphIcon(float scale) : base(scale)
+            private DashIcon icon;
+            private Color color = DashTheme.Text;
+
+            public GlyphIcon(float scale, DashIcon icon) : base(scale)
             {
+                this.icon = icon;
                 TabStop = false;
                 SetStyle(ControlStyles.Selectable, false);
             }
 
+            public void Set(DashIcon next, Color c)
+            {
+                if (icon == next && color == c) return;
+                icon = next;
+                color = c;
+                Invalidate();
+            }
+
             protected override void Draw(Graphics g)
             {
-                float s = Width / 20f;
-                using (Pen pen = new Pen(Dim(DashTheme.Text, !Enabled), Math.Max(1.5f, 1.6f * s)))
-                {
-                    pen.StartCap = LineCap.Round;
-                    pen.EndCap = LineCap.Round;
-                    pen.LineJoin = LineJoin.Round;
-                    g.DrawLine(pen, 10 * s, 2.5f * s, 10 * s, 12.5f * s);
-                    g.DrawLines(pen, new PointF[] { new PointF(6 * s, 8.5f * s), new PointF(10 * s, 12.5f * s), new PointF(14 * s, 8.5f * s) });
-                    g.DrawLines(pen, new PointF[] { new PointF(3 * s, 13 * s), new PointF(3 * s, 17 * s), new PointF(17 * s, 17 * s), new PointF(17 * s, 13 * s) });
-                }
+                DashIcons.Draw(g, icon, Width / 2f, Height / 2f, Width, 1f, Dim(color, !Enabled));
             }
         }
 
-        // Rounded box with its own fill and border (the update banner).
+        // Rounded box with its own fill (the update banner).
         private sealed class Tinted : Panel
         {
             private readonly float scale;
-            private Color border = DashTheme.Line;
 
             public Tinted(float scale)
             {
@@ -1680,14 +1905,9 @@ namespace PCRemote
                 BackColor = DashTheme.Card;
             }
 
-            public void SetTone(Color fill, Color line)
+            public void SetTone(Color fill)
             {
                 if (BackColor.ToArgb() != fill.ToArgb()) BackColor = fill;
-                if (border.ToArgb() != line.ToArgb())
-                {
-                    border = line;
-                    Invalidate();
-                }
             }
 
             protected override void OnPaintBackground(PaintEventArgs e)
@@ -1695,7 +1915,7 @@ namespace PCRemote
                 Graphics g = e.Graphics;
                 g.Clear(Parent != null ? Parent.BackColor : DashTheme.Bg);
                 DashPaint.Setup(g);
-                DashPaint.Box(g, new Rectangle(Point.Empty, ClientSize), (int)Math.Round(12 * scale), BackColor, border, DashTheme.BorderPx(scale));
+                DashPaint.Box(g, new Rectangle(Point.Empty, ClientSize), (int)Math.Round(16 * scale), BackColor, BackColor, 0);
             }
         }
 
@@ -1713,6 +1933,8 @@ namespace PCRemote
             private const TextFormatFlags WrapFlags = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl
                 | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
 
+            private const string EmptyText = "Belum ada catatan. HP yang tersambung atau terputus tercatat di sini.";
+
             private readonly Font empty;
             private List<LogLine> lines = new List<LogLine>();
             private int measuredWidth = -1, measuredHeight;
@@ -1723,6 +1945,12 @@ namespace PCRemote
                 empty = emptyFont;
                 TabStop = false;
                 SetStyle(ControlStyles.Selectable, false);
+            }
+
+            public void TextsChanged()
+            {
+                measuredWidth = -1;
+                Invalidate();
             }
 
             public void SetLines(List<LogLine> next)
@@ -1748,7 +1976,7 @@ namespace PCRemote
                 measuredWidth = width;
                 if (lines.Count == 0)
                 {
-                    measuredHeight = Txt.LineHeight(empty);
+                    measuredHeight = DashPaint.Measure(DashLang.T(EmptyText), empty, Math.Max(1, width), WrapFlags).Height;
                     return measuredHeight;
                 }
                 int tw = Math.Max(1, width - TimeWidth);
@@ -1756,7 +1984,7 @@ namespace PCRemote
                 foreach (LogLine l in lines)
                 {
                     l.Top = y;
-                    l.Height = TextRenderer.MeasureText(l.Text, Font, new Size(tw, int.MaxValue), WrapFlags).Height;
+                    l.Height = DashPaint.Measure(l.Text, Font, tw, WrapFlags).Height;
                     y += l.Height + Gap;
                 }
                 measuredHeight = y - Gap;
@@ -1775,7 +2003,7 @@ namespace PCRemote
                 bool dimmed = !Enabled;
                 if (lines.Count == 0)
                 {
-                    TextRenderer.DrawText(g, "Kosong.", empty, new Rectangle(0, 0, Width, Txt.LineHeight(empty)), Dim(DashTheme.Muted, dimmed), DashPaint.OneLine);
+                    TextRenderer.DrawText(g, DashLang.T(EmptyText), empty, new Rectangle(0, 0, Width, Height), Dim(DashTheme.Muted, dimmed), WrapFlags);
                     return;
                 }
                 Measure(Width);
@@ -1792,8 +2020,71 @@ namespace PCRemote
             }
         }
 
+        // Scrolls with the wheel, the bar, and with the arrow keys, Page
+        // Up/Down, Home and End once focused. The focus ring is drawn by the
+        // card, just outside the panel.
         private sealed class DarkScrollPanel : Panel
         {
+            private readonly float scale;
+
+            public DarkScrollPanel(float scale)
+            {
+                this.scale = scale;
+                SetStyle(ControlStyles.Selectable, true);
+            }
+
+            protected override bool IsInputKey(Keys keyData)
+            {
+                switch (keyData)
+                {
+                    case Keys.Up: case Keys.Down: case Keys.PageUp: case Keys.PageDown: case Keys.Home: case Keys.End:
+                        return true;
+                }
+                return base.IsInputKey(keyData);
+            }
+
+            protected override void OnKeyDown(KeyEventArgs e)
+            {
+                base.OnKeyDown(e);
+                int line = (int)Math.Round(24 * scale), y = -AutoScrollPosition.Y;
+                switch (e.KeyCode)
+                {
+                    case Keys.Up: y -= line; break;
+                    case Keys.Down: y += line; break;
+                    case Keys.PageUp: y -= Height - line; break;
+                    case Keys.PageDown: y += Height - line; break;
+                    case Keys.Home: y = 0; break;
+                    case Keys.End: y = DisplayRectangle.Height; break;
+                    default: return;
+                }
+                AutoScrollPosition = new Point(0, Math.Max(0, y));
+                e.Handled = true;
+            }
+
+            private void RingChanged()
+            {
+                if (Parent != null) Parent.Invalidate(Rectangle.Inflate(Bounds, (int)(8 * scale), (int)(8 * scale)));
+            }
+
+            protected override void OnGotFocus(EventArgs e)
+            {
+                base.OnGotFocus(e);
+                RingChanged();
+            }
+
+            protected override void OnLostFocus(EventArgs e)
+            {
+                base.OnLostFocus(e);
+                RingChanged();
+            }
+
+            public void PaintRing(Graphics g)
+            {
+                if (!Focused || !ShowFocusCues) return;
+                DashPaint.Setup(g);
+                DashPaint.Ring(g, Rectangle.Inflate(Bounds, (int)(6 * scale), (int)(6 * scale)), 8 * scale, scale);
+            }
+
             protected override void OnHandleCreated(EventArgs e)
             {
                 base.OnHandleCreated(e);

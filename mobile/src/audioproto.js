@@ -25,3 +25,14 @@ export function parseAudioPacket(buf) {
 export function agentHasAudio(hello) {
   return Array.isArray(hello?.features) && hello.features.includes("audio");
 }
+
+/** How "Suara PC" looks in the settings. `s` = useAudio(). `can` false = there
+ * is nothing to switch until something is updated. */
+export function audioView(s) {
+  if (!s.supported) return { icon: "volume-off", text: "Aplikasi di HP ini perlu diperbarui", can: false, retry: false };
+  if (!s.agent) return { icon: "volume-off", text: "PC Remote di PC perlu diperbarui", can: false, retry: false };
+  if (!s.on) return { icon: "volume-off", text: "Mati. PC tidak mengirim suara", can: true, retry: false };
+  if (s.error) return { icon: "alert-circle-outline", text: "Gagal. Ketuk untuk mencoba lagi", can: true, retry: true };
+  if (s.playing) return { icon: "volume-high", text: "Menyala. Suara keluar dari HP ini", can: true, retry: false };
+  return { icon: "volume-medium", text: "Menunggu suara dari PC", can: true, retry: false };
+}

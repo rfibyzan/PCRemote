@@ -1,12 +1,12 @@
 // DashShot.cs: screenshot harness for the native dashboard (NativeDash.cs).
 // Developer tool, not part of PCRemote.exe; launcher\dashshot.bat builds and
 // runs it:
-//   DashShot.exe <out-dir> [<samples-dir>] [--tall] [--tab1]
+//   DashShot.exe <out-dir> [<samples-dir>] [--tall] [--tab1] [--en]
 // For each launcher\dashshot\*.json sample × scale {1.0, 1.5, 2.0} × width
 // {1100, 600} it renders NativeDash(scale, null) off screen (a never-shown
 // host form) into <sample>-<scale>-<width>.png, plus down.png (Apply(null)
 // after full.json). --tall makes each picture as tall as the whole page;
-// --tab1 selects "HP sebelumnya" first.
+// --tab1 selects "HP sebelumnya" first; --en shows the English texts.
 // Then checks that Apply with the same data keeps the scroll position and
 // the selected tab ("state kept: ok", else exit code 1).
 
@@ -31,12 +31,15 @@ namespace PCRemote
         private static int Main(string[] args)
         {
             Application.SetCompatibleTextRenderingDefault(false);
+            DashMotion.Override = DashMotionMode.Off; // pictures show the end state
+            DashLang.Use("id"); // not the language saved on this PC
             string outDir = null, dataDir = null;
             bool tall = false, tab1 = false;
             foreach (string a in args)
             {
                 if (a == "--tall") tall = true;
                 else if (a == "--tab1") tab1 = true;
+                else if (a == "--en") DashLang.Use("en");
                 else if (outDir == null) outDir = a;
                 else if (dataDir == null) dataDir = a;
             }

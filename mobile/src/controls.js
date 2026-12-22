@@ -1,28 +1,26 @@
-/** Shared streaming controls: Quality/FPS + stats + monitor source + Wide/Portrait.
- * One centralized quality store (existing `quality` message + pcremote.quality
- * persistence) shared by PAD / TYPE / GAME / WIN. No second quality system.
- */
+/** Shared streaming state: quality store, stream meters, monitor source and
+ * the selection shared by PAD / TYPE / GAME / WIN. The settings that change it
+ * are drawn in StreamSettings.js. */
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import Text from "./AppText";
+import { StyleSheet, View } from "react-native";
+import Text, { CAP } from "./AppText";
 import * as SecureStore from "expo-secure-store";
-import { router } from "expo-router";
-import { COLORS } from "./components";
-import Animated, { FadeIn, FadeInDown, FadeOut } from "react-native-reanimated";
-import { MotionModal, MotionPanel, PressScale, Pulse, SlideTabs } from "./motion";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { COLORS } from "./theme";
+import { useT } from "./i18n";
+import { MotionView, PressScale, useLatched } from "./motion";
 import { STORE_QUALITY, msg } from "./protocol";
 import { addListener, getRtt, getStatus, send } from "./connection";
-import { latencyLevel } from "./latency";
 import { registerSetting, settingChanged } from "./settingsync";
 import { useStreamStats } from "./cursor";
 import { diagnoseStream, lagStep, lighterQuality } from "./streamdiag";
-import { BASE_Q, clampFpsStep, clampQStep, fpsValue, qValue, qualityView } from "./videoproto";
+import { BASE_Q, clampFpsStep, clampQStep, fpsValue, isRemote, qValue, qualityView, wireLink } from "./videoproto";
 
 export { diagnoseStream };
 
 // Preset mapping: Low = lite, Mid = low, High = high. The numbers per codec
 // (JPEG Q/fps, H.264 bitrate/fps/width) live in videoproto.js (pure, tested).
-const PRESET_Q = { Low: "lite", Mid: "low", High: "high" };
+export const PRESET_Q = { Low: "lite", Mid: "low", High: "high" };
 const Q_TO_PRESET = { lite: "Low", low: "Mid", med: "Mid", high: "High", super: "High" };
 export { qValue, fpsValue };
 
@@ -43,7 +41,7 @@ export function setVideoCodecActive(on) {
     }
   }
 }
-function useVideoCodec() {
+export function useVideoCodec() {
   const [v, setV] = useState(codecState.video);
   useEffect(() => {
     const fn = (n) => setV(n);
@@ -53,7 +51,7 @@ function useVideoCodec() {
   }, []);
   return v;
 }
-function useLink() {
+export function useLink() {
   const [link, setLink] = useState(() => getStatus().link || "");
   useEffect(() => {
     return addListener((e) => {
@@ -93,7 +91,7 @@ export function effectiveFpsValue(q, fpsStep, { remote = false, cropped = false 
 }
 
 export function isRemoteLink(link) {
-  return String(link || "").toLowerCase() === "remote";
+  return isRemote(link);
 }
 
 // Last quality-ack pushed by the agent ({effective, link, cropped}).
@@ -148,7 +146,7 @@ export function presetLabel(q, qStep, fpsStep) {
   return "Custom";
 }
 
-// ---- Centralized store: every StreamControls instance shows the same values.
+// ---- Centralized store: every settings panel shows the same values.
 const qState = { q: "low", qStep: 0, fpsStep: 0, loaded: false };
 const qListeners = new Set();
 
@@ -198,7 +196,7 @@ function setQualityNow(q, qs, fs) {
   // can never match reality on a tunnel.
   let link = "";
   try {
-    link = getStatus().link || "";
+    link = wireLink(getStatus().link || "");
   } catch {
     link = "";
   }
@@ -236,8 +234,9 @@ addListener((event) => {
   }
   if (event.t === "hello" || (link && link !== _linkSync.last)) {
     _linkSync.last = link;
+    const wire = wireLink(link);
     try {
-      send(msg.quality(link ? { q: qState.q, qStep: qState.qStep, fpsStep: qState.fpsStep, link } : { q: qState.q, qStep: qState.qStep, fpsStep: qState.fpsStep }));
+      send(msg.quality(wire ? { q: qState.q, qStep: qState.qStep, fpsStep: qState.fpsStep, link: wire } : { q: qState.q, qStep: qState.qStep, fpsStep: qState.fpsStep }));
     } catch {
       // best-effort
     }
@@ -261,16 +260,16 @@ export function useQuality() {
   return s;
 }
 
-function fmtRate(bps) {
+/** Bytes per second as "1.2 MB/s". */
+export function fmtRate(bps) {
   return bps >= 1048576 ? `${(bps / 1048576).toFixed(1)} MB/s` : `${Math.round(bps / 1024)} KB/s`;
 }
 
-/** "Q26 · 19 fps · tampil 6 · PC 18 · 386 KB/s · layar statis"
- * target = budget the PC aims for (agent ack when available), tampil =
- * frames actually displayed, PC = frames the PC sent. */
 const CROP_KEYS = ["crop"];
 
-function useStreamSummary() {
+/** eff = fps the PC aims for (its ack when available), fps = frames really
+ * displayed, why = reason they differ (streamdiag.js). */
+export function useStreamSummary() {
   const { rate, fps, recv, pc } = useStreamStats();
   const { q, qStep, fpsStep } = useQuality();
   const video = useVideoCodec();
@@ -296,32 +295,6 @@ function useStreamSummary() {
   return { eff, fps, rate, pc, why };
 }
 
-export function StreamStats() {
-  const { eff, fps, rate, pc, why } = useStreamSummary();
-  const rtt = useRtt();
-  const pcPart = pc ? ` · PC ${Math.round(pc.sent)}` : "";
-  return (
-    <Text style={styles.stats} numberOfLines={1}>
-      {rtt != null ? `${rtt} ms · ` : ""}
-      {eff} fps · tampil {fps}
-      {pcPart} · {fmtRate(rate)}
-      {why ? <Text style={styles.statsWarn}> · {why}</Text> : null}
-    </Text>
-  );
-}
-
-/** One-word stream health for the viewer corner (replaces the fps line;
- * tap opens the stream popover with the full StreamStats).
- *   ok   = connected and frames keep up (a static screen counts as fine)
- *   slow = connected but frames fall behind (diagnoseStream gave a reason)
- *   off  = not connected / reconnecting */
-export function streamHealthLevel(connected, why, rtt = null) {
-  if (!connected) return "off";
-  if (why && why !== "layar statis") return "slow";
-  if (latencyLevel(rtt) === "slow") return "slow";
-  return "ok";
-}
-
 /** Live round-trip latency in ms (null until measured / while offline). */
 export function useRtt() {
   const [ms, setMs] = useState(() => getRtt());
@@ -333,37 +306,13 @@ export function useRtt() {
   }, []);
   return ms;
 }
-const HEALTH = {
-  ok: { label: "Lancar", color: COLORS.ok },
-  slow: { label: "Lambat", color: COLORS.warn },
-  off: { label: "Putus", color: COLORS.danger },
-};
-
-export function StreamHealth() {
-  const { why } = useStreamSummary();
-  const [connected, setConnected] = useState(() => !!getStatus().connected);
-  useEffect(() => {
-    return addListener((e) => {
-      if (e.t === "status" || e.t === "hello" || e.t === "close") setConnected(!!getStatus().connected);
-    });
-  }, []);
-  const rtt = useRtt();
-  const h = HEALTH[streamHealthLevel(connected, why, rtt)];
-  return (
-    <View style={styles.health}>
-      <View style={[styles.healthDot, { backgroundColor: h.color }]} />
-      <Text style={styles.healthText}>{h.label}</Text>
-      {connected && rtt != null && <Text style={styles.healthMs}>· {rtt} ms</Text>}
-    </View>
-  );
-}
-
 /**
  * Slow-link banner over the viewer (idea from Sill): shown when the PC keeps
  * holding frames back because the network can't take them, with a one-tap
  * lighter quality. ✕ hides it for a minute.
  */
 export function LagBanner() {
+  const t = useT();
   const { pc } = useStreamStats();
   const quality = useQuality();
   const lagRef = useRef(null);
@@ -377,97 +326,21 @@ export function LagBanner() {
     lagRef.current = lagStep(lagRef.current, pc);
     setOn(lagRef.current.on);
   }, [pc]);
-  if (!on || Date.now() < muteUntil) return null;
-  const next = lighterQuality(quality);
+  const next = useLatched(on ? lighterQuality(quality) : null);
   return (
-    <Animated.View entering={FadeInDown.duration(200)} exiting={FadeOut.duration(150)} style={styles.lag}>
-      <Text style={styles.lagText} numberOfLines={2}>
-        Koneksi lambat: frame tertahan di PC.
-      </Text>
-      {!!next && (
-        <Pressable onPress={() => applyQuality(next.q, next.qStep, next.fpsStep)} style={styles.lagBtn} hitSlop={4}>
-          <Text style={styles.lagBtnText}>Turunkan kualitas</Text>
-        </Pressable>
-      )}
-      <Pressable onPress={() => setMuteUntil(Date.now() + 60_000)} hitSlop={8} accessibilityLabel="Tutup">
-        <Text style={styles.lagX}>✕</Text>
-      </Pressable>
-    </Animated.View>
-  );
-}
-
-export function StreamControls({ compact }) {
-  const { q, qStep, fpsStep } = useQuality();
-  const [pickOpen, setPickOpen] = useState(false);
-  const video = useVideoCodec();
-  const link = useLink();
-  const label = presetLabel(q, qStep, fpsStep);
-  // Values + limits for the ACTIVE codec (H.264: bitrate/fps up to 60, capped
-  // on internet links; JPEG: Q/fps up to 30). A step applies only when the
-  // shown value changes, so the counter never runs past a limit (no phantom
-  // clicks); qualityView returns null at a limit and the button disables.
-  const view = qualityView({ q, qStep, fpsStep }, { video, link });
-  const stepQ = (n) => n != null && applyQuality(q, n, fpsStep);
-  const stepFps = (n) => n != null && applyQuality(q, qStep, n);
-
-  // Always-visible compact panel: one control row + one stats line.
-  return (
-    <View style={[styles.box, compact && styles.boxCompact]}>
-      <View style={styles.presets}>
-        <PressScale onPress={() => setPickOpen(true)} style={styles.dropBtn} hitSlop={4}>
-          <Animated.View key={label} entering={FadeIn.duration(160)}>
-            <Text style={styles.dropText}>{label} ▾</Text>
-          </Animated.View>
+    <MotionView visible={on && Date.now() >= muteUntil} kind="pop" origin="top left" style={styles.lag} accessibilityLiveRegion="polite">
+      <Text cap={CAP.control} style={styles.lagText}>{t("Koneksi lambat, gambar tertahan di PC.")}</Text>
+      <View style={styles.lagRow}>
+        {!!next && (
+          <PressScale onPress={() => applyQuality(next.q, next.qStep, next.fpsStep)} style={styles.lagBtn}>
+            <Text cap={CAP.control} style={styles.lagBtnText}>{t("Turunkan kualitas")}</Text>
+          </PressScale>
+        )}
+        <PressScale onPress={() => setMuteUntil(Date.now() + 60_000)} style={styles.lagX} accessibilityLabel={t("Tutup")}>
+          <MaterialCommunityIcons name="close" size={20} color={COLORS.muted} />
         </PressScale>
-        <View style={styles.stepper}>
-          <PressScale onPress={() => stepQ(view.qDown)} disabled={view.qDown == null} style={[styles.stepBtn, view.qDown == null && styles.stepBtnOff]} hitSlop={4}>
-            <Text style={styles.stepBtnText}>−</Text>
-          </PressScale>
-          <View style={styles.stepMid} accessibilityLabel={view.video ? `Bitrate ${view.qText}` : `Kualitas ${view.qText}`}>
-            {!!view.qCaption && (
-              <Text style={styles.stepCaption} numberOfLines={1}>
-                {view.qCaption}
-              </Text>
-            )}
-            <Text style={styles.stepValue} numberOfLines={1}>
-              {view.qText}
-            </Text>
-          </View>
-          <PressScale onPress={() => stepQ(view.qUp)} disabled={view.qUp == null} style={[styles.stepBtn, view.qUp == null && styles.stepBtnOff]} hitSlop={4}>
-            <Text style={styles.stepBtnText}>+</Text>
-          </PressScale>
-        </View>
-        <View style={styles.stepper}>
-          <PressScale onPress={() => stepFps(view.fpsDown)} disabled={view.fpsDown == null} style={[styles.stepBtn, view.fpsDown == null && styles.stepBtnOff]} hitSlop={4}>
-            <Text style={styles.stepBtnText}>−</Text>
-          </PressScale>
-          <Text style={styles.stepValue}>{view.fpsText}</Text>
-          <PressScale onPress={() => stepFps(view.fpsUp)} disabled={view.fpsUp == null} style={[styles.stepBtn, view.fpsUp == null && styles.stepBtnOff]} hitSlop={4}>
-            <Text style={styles.stepBtnText}>+</Text>
-          </PressScale>
-        </View>
       </View>
-      <StreamStats />
-      <MotionModal visible={pickOpen} dim={0.6} onRequestClose={() => setPickOpen(false)}>
-        <Pressable style={styles.modalShade} onPress={() => setPickOpen(false)}>
-          <MotionPanel kind="pop">
-            <SlideTabs
-              items={["Low", "Mid", "High"]}
-              value={label}
-              onChange={(p) => {
-                applyQuality(PRESET_Q[p], 0, 0);
-                setTimeout(() => setPickOpen(false), 160); // let the highlight slide first
-              }}
-              style={styles.modalBox}
-              tabStyle={styles.modalItem}
-              activeColor={styles.modalItemActive.backgroundColor}
-              radius={10}
-              renderLabel={(p, on) => <Text style={[styles.modalText, on && styles.modalTextActive]}>{p}</Text>}
-            />
-          </MotionPanel>
-        </Pressable>
-      </MotionModal>
-    </View>
+    </MotionView>
   );
 }
 
@@ -553,12 +426,26 @@ export function useSel(keys = SEL_KEYS) {
   return s;
 }
 
+// A fresh socket starts on the primary monitor, while the phone still shows
+// the source picked before the drop: ask for that one again.
+addListener((event) => {
+  if (event.t !== "hello" || sel.source === undefined) return;
+  if (sel.source === "cam") {
+    send(msg.cam(true));
+    return;
+  }
+  const monitors = event.hello?.monitors || [];
+  const known = sel.source === "all" || monitors.some((m) => String(m.id) === String(sel.source));
+  if (known) send(msg.monitor(sel.source));
+  else setSel({ source: monitors.find((m) => m.primary)?.id ?? 0 }); // another PC
+});
+
 const SOURCE_KEYS = ["source"];
 
 export function useMonitorSource() {
   const s = useSel(SOURCE_KEYS);
   const [monitors, setMonitors] = useState(() => getStatus().hello?.monitors || []);
-  const [camError, setCamError] = useState("");
+  const [camError, setCamError] = useState(false);
   const current = s.source !== undefined ? s.source : (() => {
     const primary = getStatus().hello?.monitors?.find((m) => m.primary);
     return primary ? primary.id : 0;
@@ -579,17 +466,25 @@ export function useMonitorSource() {
       if (event.t === "cam") {
         if (event.on) {
           setSel({ source: "cam" });
-          setCamError("");
+          setCamError(false);
         } else {
-          setCamError(event.error || "");
+          setCamError(Boolean(event.error));
           if (getSel().source === "cam") setSel({ source: 0 });
         }
       }
     });
   }, []);
 
+  // The view is back on the screen by then, so the note goes away by itself.
+  useEffect(() => {
+    if (!camError) return undefined;
+    const timer = setTimeout(() => setCamError(false), 6000);
+    return () => clearTimeout(timer);
+  }, [camError]);
+
   function pick(id) {
     const was = getSel().source;
+    setCamError(false);
     setSel({ source: id }); // optimistic: never leave the UI stuck on "cam"
     if (id === "cam") {
       send(msg.cam(true));
@@ -603,67 +498,11 @@ export function useMonitorSource() {
   return { monitors, current, camError, pick };
 }
 
-/** Tiny connection status dot for headers (connected / retrying / idle). */
-export function ConnDot() {
-  const [st, setSt] = useState(getStatus());
-  useEffect(() => {
-    return addListener((event) => {
-      if (event.t === "status" || event.t === "hello" || event.t === "close") setSt(getStatus());
-    });
-  }, []);
-  const color = st.connected ? COLORS.ok : st.status === "reconnecting" ? COLORS.warn : COLORS.muted;
-  const glyph = st.connected ? "●" : st.status === "reconnecting" ? "↻" : "○";
-  // Tap: Perangkat screen (current PC, log out, recent PCs, connection log).
-  return (
-    <Pressable
-      onPress={() => router.push("/devices")}
-      hitSlop={8}
-      style={({ pressed }) => [styles.connPill, pressed && styles.connPillPressed]}
-      accessibilityLabel="Perangkat dan log koneksi"
-    >
-      <Pulse on={!st.connected && st.status === "reconnecting"} min={0.35}>
-        <Text style={[styles.connDot, { color }]}>{glyph}</Text>
-      </Pulse>
-      <Text style={styles.connLabel} numberOfLines={1}>
-        {st.pcName ? st.pcName.slice(0, 12) : "Perangkat"}
-      </Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  box: { backgroundColor: COLORS.card, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 6, gap: 4, marginHorizontal: 8, marginTop: 0, position: "relative" },
-  presets: { flexDirection: "row", gap: 6, alignItems: "center" },
-  dropBtn: { backgroundColor: COLORS.chip, borderRadius: 8, height: 30, justifyContent: "center", paddingHorizontal: 10 },
-  dropText: { color: COLORS.text, fontWeight: "800", fontSize: 12 },
-  stepper: { flex: 1, flexDirection: "row", backgroundColor: COLORS.chip, borderRadius: 8, height: 30, paddingHorizontal: 2, alignItems: "center", justifyContent: "space-between" },
-  stepBtn: { borderRadius: 6, width: 28, height: 28, alignItems: "center", justifyContent: "center" },
-  stepBtnText: { color: COLORS.text, fontSize: 16, fontWeight: "800" },
-  stepBtnOff: { opacity: 0.3 },
-  stepMid: { flex: 1, alignItems: "center", justifyContent: "center" },
-  stepCaption: { color: COLORS.muted, fontWeight: "700", fontSize: 8, lineHeight: 10 },
-  stepValue: { color: COLORS.text, fontWeight: "800", fontSize: 12 },
-  stats: { color: COLORS.muted, fontSize: 11, fontWeight: "700", textAlign: "center" },
-  statsWarn: { color: COLORS.warn },
-  health: { flexDirection: "row", alignItems: "center", gap: 6 },
-  healthDot: { width: 8, height: 8, borderRadius: 4 },
-  healthText: { color: COLORS.text, fontSize: 11, fontWeight: "600" },
-  healthMs: { color: "rgba(255,255,255,0.7)", fontSize: 11, fontWeight: "500", fontVariant: ["tabular-nums"] },
-  modalShade: { flex: 1, alignItems: "center", justifyContent: "center" },
-  modalBox: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.line, borderRadius: 14, padding: 7, gap: 4, minWidth: 200 },
-  modalItem: { borderRadius: 10, paddingVertical: 12, paddingHorizontal: 16, alignItems: "center" },
-  modalItemActive: { backgroundColor: COLORS.chip },
-  modalText: { color: COLORS.muted, fontWeight: "800", fontSize: 14 },
-  modalTextActive: { color: COLORS.text },
-  wideBtn: { backgroundColor: COLORS.chip, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 14 },
-  wideText: { color: COLORS.text, fontWeight: "800", fontSize: 12 },
-  lag: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(9,9,11,0.94)", borderRadius: 12, borderWidth: 1, borderColor: "rgba(250,204,21,0.55)", paddingVertical: 6, paddingLeft: 10, paddingRight: 8 },
-  lagText: { flex: 1, color: COLORS.text, fontSize: 12, fontWeight: "500" },
-  lagBtn: { backgroundColor: COLORS.chip, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 10 },
-  lagBtnText: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
-  lagX: { color: COLORS.muted, fontSize: 14, fontWeight: "700" },
-  connDot: { fontSize: 14, fontWeight: "800" },
-  connPill: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: COLORS.chip, borderRadius: 999, height: 30, paddingHorizontal: 12, maxWidth: 140 },
-  connPillPressed: { opacity: 0.6 },
-  connLabel: { color: COLORS.text, fontSize: 13, fontWeight: "800" },
+  lag: { alignSelf: "flex-start", maxWidth: 320, backgroundColor: COLORS.card, borderRadius: 16, paddingTop: 12, paddingBottom: 8, paddingLeft: 16, paddingRight: 8, gap: 8 },
+  lagText: { color: COLORS.text, fontSize: 14, lineHeight: 20, paddingRight: 8 },
+  lagRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  lagBtn: { minHeight: 44, borderRadius: 12, backgroundColor: COLORS.chip, paddingHorizontal: 16, alignItems: "center", justifyContent: "center" },
+  lagBtnText: { color: COLORS.text, fontSize: 14, fontWeight: "600" },
+  lagX: { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
 });

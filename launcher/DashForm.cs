@@ -35,7 +35,7 @@ namespace PCRemote
         public readonly Panel Content;
         private readonly Panel bar;
         private readonly Label title;
-        private readonly Button btnMax;
+        private readonly Button btnClose, btnMax, btnMin;
         private readonly float scale;
 
         public DashForm(Icon icon, Icon logoIcon)
@@ -63,13 +63,13 @@ namespace PCRemote
             bar.BackColor = Bg;
 
             // Right: window buttons (Segoe MDL2 Assets glyphs, as Windows uses).
-            Button btnClose = CaptionButton("", "Tutup");
+            btnClose = CaptionButton("");
             btnClose.FlatAppearance.MouseOverBackColor = CloseHover;
             btnClose.FlatAppearance.MouseDownBackColor = Color.FromArgb(241, 112, 122);
             btnClose.Click += delegate { Close(); };
-            btnMax = CaptionButton("", "Maksimalkan");
+            btnMax = CaptionButton("");
             btnMax.Click += delegate { ToggleMaximize(); };
-            Button btnMin = CaptionButton("", "Minimalkan");
+            btnMin = CaptionButton("");
             btnMin.Click += delegate { WindowState = FormWindowState.Minimized; };
 
             // Left: logo + title (both drag the window like a caption).
@@ -107,6 +107,22 @@ namespace PCRemote
             Controls.Add(Content);
             Controls.Add(line);
             Controls.Add(bar);
+
+            NameButtons(null, EventArgs.Empty);
+            DashLang.Changed += NameButtons;
+        }
+
+        private void NameButtons(object sender, EventArgs e)
+        {
+            btnClose.AccessibleName = DashLang.T("Tutup");
+            btnMin.AccessibleName = DashLang.T("Minimalkan");
+            btnMax.AccessibleName = DashLang.T(WindowState == FormWindowState.Maximized ? "Pulihkan" : "Maksimalkan");
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) DashLang.Changed -= NameButtons;
+            base.Dispose(disposing);
         }
 
         /// <summary>Scale of this window (DPI / 96), the factor Px uses. NativeDash takes it.</summary>
@@ -120,7 +136,7 @@ namespace PCRemote
             return (int)Math.Round(v * scale);
         }
 
-        private Button CaptionButton(string glyph, string name)
+        private Button CaptionButton(string glyph)
         {
             Button b = new Button();
             b.Dock = DockStyle.Right;
@@ -134,7 +150,6 @@ namespace PCRemote
             b.Font = new Font("Segoe MDL2 Assets", 7.5f, FontStyle.Regular, GraphicsUnit.Point);
             b.Text = glyph;
             b.TabStop = false;
-            b.AccessibleName = name;
             b.Cursor = Cursors.Default;
             return b;
         }
@@ -176,7 +191,7 @@ namespace PCRemote
             if (btnMax == null) return;
             bool max = WindowState == FormWindowState.Maximized;
             btnMax.Text = max ? "" : "";
-            btnMax.AccessibleName = max ? "Pulihkan" : "Maksimalkan";
+            btnMax.AccessibleName = DashLang.T(max ? "Pulihkan" : "Maksimalkan");
             // The grab margin only makes sense while the edges can be dragged.
             Padding = max ? Padding.Empty : new Padding(Px(5));
         }

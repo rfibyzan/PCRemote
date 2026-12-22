@@ -16,15 +16,18 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Text from "../AppText";
 import { useFocusEffect, useNavigation } from "expo-router";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { setStatusBarHidden } from "expo-status-bar";
 import { COLORS, ScreenView } from "../components";
 import VideoLayer from "../videoview";
-import { VideoToggle, useVideo } from "../video";
+import { useVideo } from "../video";
+import { useT } from "../i18n";
+import { MotionView } from "../motion";
 import { fitCanvas } from "../camera";
-import { StreamControls, setSel } from "../controls";
+import { setSel } from "../controls";
 import { trackFrameBytes, useCursor } from "../cursor";
 import { getCommittedCrop, setCommittedCrop } from "../viewer";
 import { msg } from "../protocol";
@@ -39,7 +42,18 @@ import { applyOrientation } from "../orientation";
 const HEARTBEAT_MS = 500;
 const TICK_MS = 33;
 
+/** Problem while playing, under the menu; touches pass through. */
+function Banner({ text }) {
+  return (
+    <View style={styles.banner} pointerEvents="none" accessibilityLiveRegion="polite">
+      <MaterialCommunityIcons name="alert-outline" size={18} color={COLORS.warn} />
+      <Text style={styles.bannerText}>{text}</Text>
+    </View>
+  );
+}
+
 export default function GameScreen({ onExit }) {
+  const t = useT();
   const pad = useMemo(() => new GamepadState(), []);
   const exitRef = useRef(false);
   const cursor = useCursor();
@@ -155,6 +169,8 @@ export default function GameScreen({ onExit }) {
       setSel({ crop: { x: 0, y: 0, w: 1, h: 1 }, gameLock: true });
       const offPad = addListener((event) => {
         if (event.t === "gamepad") setPadStatus({ on: Boolean(event.on), error: event.error || "" });
+        // Paused in the background or a fresh socket: a new grace period.
+        if (event.t === "hello" || (event.t === "away" && !event.on)) lastFrameAt.current = Date.now();
       });
       const timer = setInterval(() => {
         if (pad.takeDirty() || Date.now() - lastSent.current.at >= HEARTBEAT_MS) sendPad();
@@ -273,15 +289,10 @@ export default function GameScreen({ onExit }) {
         onPadChange={onPadChange}
       />
 
-      {!!(padStatus && !padStatus.on && padStatus.error) && (
-        <View style={[styles.banner, styles.bannerErr]} pointerEvents="none">
-          <Text style={styles.bannerText} numberOfLines={2}>{padStatus.error}</Text>
-        </View>
-      )}
-      {stalled && !editMode && (
-        <View style={[styles.banner, styles.bannerWarn]} pointerEvents="none">
-          <Text style={styles.bannerText} numberOfLines={1}>Stream terhenti — mencoba lagi otomatis…</Text>
-        </View>
+      {padStatus && !padStatus.on && padStatus.error ? (
+        <Banner text={t("Gamepad di PC belum siap: {error}", { error: padStatus.error })} />
+      ) : (
+        stalled && !editMode && <Banner text={t("Gambar dari PC terhenti. Mencoba lagi.")} />
       )}
 
       {/* Menu group: draggable stand-in while editing, live buttons otherwise.
@@ -297,7 +308,6 @@ export default function GameScreen({ onExit }) {
         }}
         onExit={exit}
         onSettings={() => setShowSettings((s) => !s)}
-        onEdit={startEdit}
       />
 
       {editMode && (
@@ -326,20 +336,9 @@ export default function GameScreen({ onExit }) {
         />
       )}
 
-      {showSettings && !editMode && (
-        <SettingsSheet
-          layout={layout}
-          onChange={commitLayout}
-          onClose={() => setShowSettings(false)}
-          onReset={() => commitLayout(defaultLayout())}
-          streamControls={
-            <>
-              <StreamControls compact />
-              <VideoToggle />
-            </>
-          }
-        />
-      )}
+      <MotionView visible={showSettings && !editMode} kind="fade" style={StyleSheet.absoluteFill}>
+        <SettingsSheet layout={layout} onChange={commitLayout} onClose={() => setShowSettings(false)} onReset={() => commitLayout(defaultLayout())} onEdit={startEdit} />
+      </MotionView>
     </View>
   );
 }
@@ -349,8 +348,6 @@ const styles = StyleSheet.create({
   screenInner: { flex: 1 },
   // Keeps frames (and the stall watchdog) flowing when the PC screen is hidden.
   hiddenStream: { position: "absolute", width: 1, height: 1, opacity: 0 },
-  banner: { position: "absolute", top: 70, alignSelf: "center", maxWidth: "50%", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
-  bannerErr: { backgroundColor: "rgba(127,29,29,0.88)" },
-  bannerWarn: { backgroundColor: "rgba(120,53,15,0.88)" },
-  bannerText: { color: COLORS.text, fontSize: 11, fontWeight: "700", textAlign: "center" },
+  banner: { position: "absolute", top: 84, alignSelf: "center", maxWidth: "50%", flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: COLORS.card },
+  bannerText: { color: COLORS.text, fontSize: 14, flexShrink: 1 },
 });

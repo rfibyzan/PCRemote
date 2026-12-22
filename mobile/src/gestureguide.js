@@ -2,25 +2,29 @@
 // owns the open state; this file only draws the sheet and remembers (on the
 // phone) that it has been shown automatically once.
 import React from "react";
-import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { ScrollView, StyleSheet, View } from "react-native";
 import * as SecureStore from "expo-secure-store";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Text from "./AppText";
-import { COLORS } from "./components";
-import { MotionModal, MotionPanel } from "./motion";
+import Sheet, { SheetHead } from "./Sheet";
+import { useT } from "./i18n";
+import { Card } from "./settingsui";
+import { COLORS } from "./theme";
 
 const STORE_GUIDE = "pcremote.gestureguide";
 
+// i18n keys: [gesture, what it does]
 const ROWS = [
-  ["1 jari geser", "Gerak kursor · cepat = jauh, pelan = presisi"],
-  ["Tap 1 jari / 2 jari", "Klik (tombol pilihan) / klik kanan"],
-  ["2 jari geser", "Scroll & geser ke samping · meluncur saat dilepas"],
-  ["Cubit 2 jari", "Zoom in / out di aplikasi PC (Excel, Chrome, Figma)"],
-  ["Tap 2× lalu tahan & geser", "Seret: pilih teks, pindah file, ubah ukuran"],
-  ["Tahan Klik kiri & geser", "Seret seperti tombol fisik touchpad"],
-  ["Tap 3 jari", "Klik tengah (buka link di tab baru)"],
-  ["3 jari ke atas / bawah", "Task View / tampilkan desktop"],
-  ["3 jari ke kiri / kanan", "Pindah aplikasi (seperti Alt + Tab)"],
+  ["Geser 1 jari", "Menggerakkan kursor. Cepat untuk jauh, pelan untuk teliti"],
+  ["Ketuk 1 jari", "Klik dengan tombol pilihan"],
+  ["Ketuk 2 jari", "Klik kanan"],
+  ["Ketuk 3 jari", "Klik tengah, misalnya membuka tautan di tab baru"],
+  ["Geser 2 jari", "Menggulir ke semua arah"],
+  ["Cubit 2 jari", "Zoom di aplikasi PC, misalnya Excel atau Chrome"],
+  ["Ketuk 2 kali, tahan, lalu geser", "Menyeret: memilih teks, memindahkan file"],
+  ["Tahan Klik kiri sambil menggeser", "Menyeret seperti di touchpad laptop"],
+  ["Geser 3 jari ke atas atau bawah", "Task View atau desktop"],
+  ["Geser 3 jari ke kiri atau kanan", "Pindah aplikasi, seperti Alt+Tab"],
 ];
 
 /** True until the guide has been auto-shown once on this phone. */
@@ -37,63 +41,28 @@ export function markGuideShown() {
 }
 
 export default function GestureGuide({ visible, onClose }) {
-  const { width } = useWindowDimensions();
-  const sheetW = Math.min(width, 560);
+  const t = useT();
+  const insets = useSafeAreaInsets();
   return (
-    <MotionModal visible={visible} dim={0.5} onRequestClose={onClose}>
-      <Pressable style={styles.shade} onPress={onClose}>
-        <MotionPanel kind="sheet" style={[styles.sheet, { width: sheetW }]}>
-          <Pressable style={styles.fill} onPress={() => {}}>
-            <View style={styles.grip} />
-            <View style={styles.titleRow}>
-              <View style={styles.titleCol}>
-                <Text style={styles.title}>Gestur touchpad</Text>
-                <Text style={styles.sub}>Sama seperti touchpad laptop</Text>
-              </View>
-              <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Tutup">
-                <MaterialCommunityIcons name="close" size={21} color={COLORS.muted} />
-              </Pressable>
+    <Sheet visible={visible} onClose={onClose} share={0.82}>
+      <SheetHead title={t("Gestur touchpad")} sub={t("Sama seperti touchpad laptop")} onClose={onClose} />
+      <ScrollView contentContainerStyle={[styles.list, { paddingBottom: 24 + insets.bottom }]}>
+        <Card>
+          {ROWS.map(([name, desc]) => (
+            <View key={name} style={styles.row} accessible>
+              <Text style={styles.name}>{t(name)}</Text>
+              <Text style={styles.desc}>{t(desc)}</Text>
             </View>
-            <ScrollView contentContainerStyle={styles.list}>
-              {ROWS.map(([name, desc]) => (
-                <View key={name} style={styles.row}>
-                  <Text style={styles.rowTitle}>{name}</Text>
-                  <Text style={styles.rowDesc}>{desc}</Text>
-                </View>
-              ))}
-            </ScrollView>
-          </Pressable>
-        </MotionPanel>
-      </Pressable>
-    </MotionModal>
+          ))}
+        </Card>
+      </ScrollView>
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  shade: { flex: 1, justifyContent: "flex-end", alignItems: "center" },
-  fill: { flexShrink: 1 },
-  sheet: {
-    maxHeight: "82%",
-    backgroundColor: COLORS.card,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.line,
-    borderLeftWidth: 1,
-    borderLeftColor: COLORS.line,
-    borderRightWidth: 1,
-    borderRightColor: COLORS.line,
-    paddingHorizontal: 11,
-    paddingBottom: 12,
-    overflow: "hidden",
-  },
-  grip: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: COLORS.line, marginTop: 7 },
-  titleRow: { flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 6, paddingTop: 10, paddingBottom: 10 },
-  titleCol: { flex: 1 },
-  title: { color: COLORS.text, fontSize: 17, fontWeight: "700" },
-  sub: { color: COLORS.muted, fontSize: 13, marginTop: 2 },
-  list: { paddingBottom: 8 },
-  row: { paddingHorizontal: 6, paddingVertical: 9, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.line },
-  rowTitle: { color: COLORS.text, fontSize: 14, fontWeight: "600" },
-  rowDesc: { color: COLORS.muted, fontSize: 13, marginTop: 2 },
+  list: { paddingHorizontal: 16, paddingTop: 8 },
+  row: { paddingHorizontal: 16, paddingVertical: 12, gap: 2 },
+  name: { color: COLORS.text, fontSize: 16, fontWeight: "500" },
+  desc: { color: COLORS.muted, fontSize: 14, lineHeight: 20 },
 });

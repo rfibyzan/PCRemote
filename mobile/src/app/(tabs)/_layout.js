@@ -1,11 +1,12 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Redirect, Tabs, useSegments } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { useIsConnected } from "../../connection";
-import { familyFor } from "../../fonts";
+import { useTabsStay } from "../../connection";
 import { useSel } from "../../controls";
+import ReconnectBar from "../../ReconnectBar";
+import TabBar from "../../TabBar";
+import { HEADER_H, TAB_BAR_H } from "../../tablayout";
 import ViewerPanel from "../../viewer";
 import { COLORS } from "../../components";
 
@@ -16,31 +17,23 @@ import { COLORS } from "../../components";
  * The tab scenes only publish their per-tab bits (viewerslot.js); the tab
  * navigator below the viewer is just the tab bar. GAME (landscape, its own
  * stream view) takes the whole screen and the shared viewer steps aside.
- * Unauthenticated visits fall back to the pairing screen.
+ * Unauthenticated visits fall back to the pairing screen. A dropped link does
+ * not: the tabs stay mounted and usable under ReconnectBar until the PC
+ * answers again (replacing the whole navigator on every drop lost the chosen
+ * tab and swallowed taps, most visibly on returning to the app).
  */
-const TAB_BAR_H = 56;
 const VIEWER_TABS = new Set(["Pad", "Type", "Win"]);
 const FULL_KEYS = ["full"];
 
-function PadIcon({ color }) {
-  return <MaterialCommunityIcons name="cursor-default-outline" size={22} color={color} />;
-}
-function TypeIcon({ color }) {
-  return <MaterialCommunityIcons name="keyboard-outline" size={22} color={color} />;
-}
-function GameIcon({ color }) {
-  return <Ionicons name="game-controller-outline" size={22} color={color} />;
-}
-function WinIcon({ color }) {
-  return <MaterialCommunityIcons name="application-outline" size={22} color={color} />;
-}
+const drawTabBar = (props) => <TabBar {...props} />;
+const SCREEN = { headerShown: false, animation: "none", sceneStyle: { backgroundColor: COLORS.bg } };
 
 export default function TabsLayout() {
-  const connected = useIsConnected();
+  const stay = useTabsStay();
   const segments = useSegments();
   const insets = useSafeAreaInsets();
   const sel = useSel(FULL_KEYS);
-  if (!connected) return <Redirect href="/connect" />;
+  if (!stay) return <Redirect href="/connect" />;
   const last = segments[segments.length - 1];
   const active = VIEWER_TABS.has(last) ? last : last === "Game" ? "Game" : "Pad";
   const viewerTab = active !== "Game";
@@ -56,33 +49,14 @@ export default function TabsLayout() {
         </SafeAreaView>
       )}
       <View style={navStyle}>
-        <Tabs
-          screenOptions={{
-            headerShown: false,
-            animation: "none",
-            sceneStyle: { backgroundColor: COLORS.bg },
-            tabBarStyle: { backgroundColor: COLORS.bg, borderTopColor: COLORS.line, height: barH, paddingBottom: insets.bottom },
-            tabBarLabelStyle: familyFor("600") ? { fontFamily: familyFor("600") } : undefined,
-            tabBarActiveTintColor: COLORS.text,
-            tabBarInactiveTintColor: COLORS.dim,
-          }}
-        >
-          <Tabs.Screen name="Pad" options={{ title: "Pad", tabBarIcon: ({ color }) => <PadIcon color={color} /> }} />
-          <Tabs.Screen
-            name="Type"
-            options={{ title: "Type", tabBarHideOnKeyboard: true, tabBarIcon: ({ color }) => <TypeIcon color={color} /> }}
-          />
-          <Tabs.Screen
-            name="Game"
-            options={{
-              title: "Game",
-              tabBarStyle: { display: "none" },
-              tabBarIcon: ({ color }) => <GameIcon color={color} />,
-            }}
-          />
-          <Tabs.Screen name="Win" options={{ title: "Win", tabBarIcon: ({ color }) => <WinIcon color={color} /> }} />
+        <Tabs tabBar={drawTabBar} screenOptions={SCREEN}>
+          <Tabs.Screen name="Pad" />
+          <Tabs.Screen name="Type" />
+          <Tabs.Screen name="Game" />
+          <Tabs.Screen name="Win" />
         </Tabs>
       </View>
+      <ReconnectBar top={viewerTab && !sel.full ? insets.top + HEADER_H + 8 : insets.top + 8} />
     </View>
   );
 }

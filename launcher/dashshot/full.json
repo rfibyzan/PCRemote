@@ -69,27 +69,27 @@
   {
    "ts": 1796624940000,
    "kind": "ok",
-   "text": "Galaxy S23 terhubung lewat Wi-Fi"
+   "text": "Galaxy S23 terhubung via Wi-Fi"
   },
   {
    "ts": 1796624507000,
    "kind": "ok",
-   "text": "Redmi Note 13 terhubung lewat internet"
+   "text": "Redmi Note 13 terhubung via Internet"
   },
   {
    "ts": 1796624074000,
    "kind": "info",
-   "text": "Tunnel internet siap"
+   "text": "Kode salah dari perangkat via Internet"
   },
   {
    "ts": 1796623641000,
    "kind": "warn",
-   "text": "Redmi Note 13 putus, menyambung ulang…"
+   "text": "Redmi Note 13 terputus (1006)"
   },
   {
    "ts": 1796623208000,
    "kind": "info",
-   "text": "Agent mulai · port 8765"
+   "text": "Agent dimulai ulang dari dashboard"
   },
   {
    "ts": 1796622775000,
@@ -104,7 +104,7 @@
   {
    "ts": 1796621909000,
    "kind": "ok",
-   "text": "Pixel 7 terhubung lewat Wi-Fi"
+   "text": "Pixel 7 terhubung via Wi-Fi"
   },
   {
    "ts": 1796621476000,
@@ -119,19 +119,19 @@
   {
    "ts": 1796620610000,
    "kind": "ok",
-   "text": "iPhone Kantor terhubung lewat USB"
+   "text": "iPhone Kantor terhubung via USB"
   },
   {
    "ts": 1796620177000,
    "kind": "info",
-   "text": "Kode pairing dibuat"
+   "text": "Kode baru dibuat, semua HP diputus"
   }
  ],
  "autostart": {
   "available": true,
   "on": true,
   "reason": "",
-  "note": "Berjalan saat masuk Windows (Task Scheduler)."
+  "note": ""
  },
  "update": {
   "tag": "v1.7.0",

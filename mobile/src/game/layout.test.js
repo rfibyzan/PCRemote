@@ -242,9 +242,9 @@ test("router: sync releases fingers whose touchEnd was lost; reused id resets", 
 
 test("menu group: defaults, clean, move, stays on screen", () => {
   const d = defaultLayout();
-  assert(d.chrome.x === 0.5 && d.chrome.collapsed === false, "default chrome");
+  assert(d.chrome.x === 0.5 && d.chrome.y === 0.13 && d.chrome.collapsed === false, "default chrome");
   const old = cleanLayout({ ...d, chrome: undefined });
-  assert(old.chrome.x === 0.5 && old.chrome.y === 0.93, "old saved layout gets default chrome");
+  assert(old.chrome.x === 0.5 && old.chrome.y === 0.93, "old saved layout keeps the menu at the bottom");
   const bad = cleanLayout({ ...d, chrome: { x: 5, y: -2, collapsed: 1 } });
   assert(bad.chrome.x === 1 && bad.chrome.y === 0 && bad.chrome.collapsed === true, "chrome clamped");
   for (const [W, H] of SCREENS) {
@@ -254,6 +254,15 @@ test("menu group: defaults, clean, move, stays on screen", () => {
     assert(b.top === 4, "clamped to top margin");
     const e = chromeBox({ x: 1, y: 1 }, W, H, 140, 36);
     assert(e.left + 140 <= W - 4 + 1e-9 && e.top + 36 <= H - 4 + 1e-9, "inside screen");
+  }
+  for (const [W, H] of SCREENS) {
+    const m = chromeBox(d.chrome, W, H, 96, 44);
+    for (const id of CONTROL_IDS) {
+      if (!d.controls[id].visible) continue;
+      const b = controlBox(d, id, W, H);
+      const apart = b.left >= m.left + 96 || b.left + b.w <= m.left || b.top >= m.top + 44 || b.top + b.h <= m.top;
+      assert(apart, `menu overlaps ${id} on ${W}x${H}`);
+    }
   }
   assert(d.chrome !== defaultLayout().chrome, "defaults not shared");
 });

@@ -7,14 +7,16 @@
  * camera follows the window when it moves or resizes.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import Text from "./AppText";
-import { COLORS } from "./components";
-import { MotionModal, MotionPanel } from "./motion";
+import Text, { CAP } from "./AppText";
+import { useT } from "./i18n";
+import { PressScale } from "./motion";
+import { COLORS } from "./theme";
 import { getSel, setSel } from "./controls";
 import { msg } from "./protocol";
 import { addListener, send } from "./connection";
+import { tileName } from "./winbarmath";
 
 const POLL_MS = 2000;
 
@@ -92,61 +94,18 @@ export function useWindowStream({ win, current, onMonitor, fitTo, reset }) {
   return { list, refresh, pickWindow, exit, fitTo: (r) => ref.current.fitTo(r) };
 }
 
-function monLabel(mon) {
-  return mon == null ? "" : `Layar ${Number(mon) + 1}`;
-}
-
-export function WindowPicker({ visible, list, onPick, onRefresh, onClose }) {
-  useEffect(() => {
-    if (visible) onRefresh();
-  }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <MotionModal visible={visible} onRequestClose={onClose}>
-      <Pressable style={styles.shade} onPress={onClose}>
-        <MotionPanel kind="pop" style={styles.panel}>
-        <Pressable style={styles.sheet} onPress={() => {}}>
-          <View style={styles.head}>
-            <Text style={styles.headTitle}>Stream satu jendela</Text>
-            <Pressable onPress={onRefresh} hitSlop={8} accessibilityLabel="Muat ulang">
-              <MaterialCommunityIcons name="refresh" size={20} color={COLORS.text} />
-            </Pressable>
-          </View>
-          <ScrollView style={styles.list}>
-            {list == null && <Text style={styles.empty}>Memuat jendela…</Text>}
-            {list != null && !list.length && <Text style={styles.empty}>Tidak ada jendela. Perbarui agent PC kalau ini terus kosong.</Text>}
-            {(list || []).map((w) => (
-              <Pressable key={w.id} onPress={() => onPick(w)} style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
-                <MaterialCommunityIcons name="application-outline" size={20} color={COLORS.muted} />
-                <View style={styles.rowText}>
-                  <Text style={styles.rowExe} numberOfLines={1}>
-                    {w.exe || "Aplikasi"}
-                  </Text>
-                  <Text style={styles.rowTitle} numberOfLines={1}>
-                    {w.title}
-                  </Text>
-                </View>
-                <Text style={styles.rowTag}>{w.min ? "diminimize" : monLabel(w.mon)}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        </Pressable>
-        </MotionPanel>
-      </Pressable>
-    </MotionModal>
-  );
-}
-
 /** Thin bar over the stream while a window is picked. Wrap in Block. */
 export function WindowBar({ win, onRefit, onExit }) {
+  const t = useT();
   function minimize() {
     send(msg.winAct(win.id, "min"));
     onExit();
   }
   function close() {
-    Alert.alert("Tutup jendela?", `${win.exe || "Aplikasi"}: ${win.title}`, [
-      { text: "Batal", style: "cancel" },
+    Alert.alert(t("Tutup jendela {name}?", { name: tileName(win) }), win.title, [
+      { text: t("Batal"), style: "cancel" },
       {
-        text: "Tutup",
+        text: t("Tutup jendela"),
         style: "destructive",
         onPress: () => {
           send(msg.winAct(win.id, "close"));
@@ -155,45 +114,35 @@ export function WindowBar({ win, onRefit, onExit }) {
       },
     ]);
   }
+  const tool = (icon, label, onPress, color = COLORS.text) => (
+    <PressScale onPress={onPress} style={styles.tool} accessibilityLabel={label}>
+      <MaterialCommunityIcons name={icon} size={20} color={color} />
+    </PressScale>
+  );
   return (
     <View style={styles.bar}>
-      <MaterialCommunityIcons name="application-outline" size={16} color={COLORS.text} />
-      <Text style={styles.barTitle} numberOfLines={1}>
-        {win.min ? `${win.title} (diminimize)` : win.title}
-      </Text>
-      <Pressable onPress={onRefit} hitSlop={6} style={styles.barBtn} accessibilityLabel="Fokus">
-        <MaterialCommunityIcons name="target" size={17} color={COLORS.text} />
-      </Pressable>
-      <Pressable onPress={minimize} hitSlop={6} style={styles.barBtn} accessibilityLabel="Minimize">
-        <MaterialCommunityIcons name="window-minimize" size={17} color={COLORS.text} />
-      </Pressable>
-      <Pressable onPress={close} hitSlop={6} style={styles.barBtn} accessibilityLabel="Tutup jendela">
-        <MaterialCommunityIcons name="window-close" size={17} color={COLORS.danger} />
-      </Pressable>
-      <Pressable onPress={onExit} hitSlop={6} style={[styles.barBtn, styles.barExit]} accessibilityLabel="Keluar dari mode jendela">
-        <Text style={styles.barExitText}>Semua</Text>
-      </Pressable>
+      <View style={styles.texts}>
+        <Text cap={CAP.control} style={styles.title} numberOfLines={1}>
+          {win.title}
+        </Text>
+        {win.min && <Text style={styles.sub}>{t("Sedang dikecilkan")}</Text>}
+      </View>
+      {tool("fit-to-screen-outline", t("Paskan ke jendela"), onRefit)}
+      {tool("window-minimize", t("Kecilkan ke taskbar"), minimize)}
+      {tool("window-close", t("Tutup jendela"), close, COLORS.dangerSoft)}
+      <PressScale onPress={onExit} style={styles.exit} accessibilityLabel={t("Kembali ke seluruh layar PC")}>
+        <Text cap={CAP.control} style={styles.exitText}>{t("Selesai")}</Text>
+      </PressScale>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  shade: { flex: 1, justifyContent: "center", padding: 20 },
-  panel: { maxHeight: "75%" },
-  sheet: { backgroundColor: COLORS.card, borderRadius: 16, borderWidth: 1, borderColor: COLORS.line, maxHeight: "100%", overflow: "hidden" },
-  head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: COLORS.line },
-  headTitle: { color: COLORS.text, fontSize: 16, fontWeight: "700" },
-  list: { paddingVertical: 4 },
-  empty: { color: COLORS.muted, fontSize: 13, padding: 16, textAlign: "center" },
-  row: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 10 },
-  rowPressed: { backgroundColor: "rgba(255,255,255,0.06)" },
-  rowText: { flex: 1 },
-  rowExe: { color: COLORS.text, fontSize: 14, fontWeight: "600" },
-  rowTitle: { color: COLORS.muted, fontSize: 12, marginTop: 1 },
-  rowTag: { color: COLORS.muted, fontSize: 11 },
-  bar: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(9,9,11,0.94)", borderRadius: 12, borderWidth: 1, borderColor: COLORS.line, paddingVertical: 4, paddingLeft: 10, paddingRight: 4 },
-  barTitle: { flex: 1, color: COLORS.text, fontSize: 12, fontWeight: "500" },
-  barBtn: { width: 30, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  barExit: { width: undefined, paddingHorizontal: 8, backgroundColor: COLORS.fill },
-  barExitText: { color: COLORS.onFill, fontSize: 11, fontWeight: "700" },
+  bar: { flexDirection: "row", alignItems: "center", backgroundColor: COLORS.card, borderRadius: 16, padding: 4, paddingLeft: 16 },
+  texts: { flex: 1, minWidth: 0 },
+  title: { color: COLORS.text, fontSize: 14, fontWeight: "500" },
+  sub: { color: COLORS.muted, fontSize: 12 },
+  tool: { width: 40, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  exit: { minHeight: 44, paddingHorizontal: 12, borderRadius: 12, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
+  exitText: { color: COLORS.text, fontSize: 14, fontWeight: "600" },
 });

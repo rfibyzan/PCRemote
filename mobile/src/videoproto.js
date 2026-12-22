@@ -93,8 +93,15 @@ export function videoFps(q, fpsStep) {
 export function videoWidth(kbps) {
   return kbps < HD_KBPS ? 1280 : 1920;
 }
+/** Over mobile data (tunnel or Tailscale): quota-saving caps. */
 export function isRemote(link) {
-  return String(link || "").toLowerCase() === "remote";
+  const l = String(link || "").toLowerCase();
+  return l === "remote" || l === "tailscale";
+}
+
+/** The link name sent to the agent, which knows only remote/wifi/usb. */
+export function wireLink(link) {
+  return String(link || "").toLowerCase() === "tailscale" ? "remote" : link || "";
 }
 
 /** {q, qStep, fpsStep} + link -> {fps, kbps, width} for {t:"video"}. */
@@ -128,8 +135,8 @@ export function qualityView({ q = "low", qStep = 0, fpsStep = 0 } = {}, { video 
     return {
       video: true,
       fps,
+      capped,
       qText: fmtKbps(kbps),
-      qCaption: capped ? "Batas internet" : `Bitrate ${videoWidth(kbps) >= 1920 ? "1080p" : "720p"}`,
       fpsText: `${fps} fps`,
       qDown: stepLevel(qs, -1, kbpsAt, Q_STEP_MIN, Q_STEP_MAX),
       qUp: stepLevel(qs, 1, kbpsAt, Q_STEP_MIN, Q_STEP_MAX),
@@ -140,9 +147,9 @@ export function qualityView({ q = "low", qStep = 0, fpsStep = 0 } = {}, { video 
   const jpegFps = fpsValue(q, fs);
   return {
     video: false,
+    capped: false,
     fps: jpegFps,
     qText: `Q${qValue(q, qs)}`,
-    qCaption: "",
     fpsText: `${jpegFps} fps`,
     qDown: stepLevel(qs, -1, (n) => qValue(q, n), Q_STEP_MIN, Q_STEP_MAX),
     qUp: stepLevel(qs, 1, (n) => qValue(q, n), Q_STEP_MIN, Q_STEP_MAX),

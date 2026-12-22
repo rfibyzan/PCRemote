@@ -1,45 +1,47 @@
-/** WIN (layout C, v2): shared viewer + fixed control area: section tabs
- * (Sering | Sistem | Edit | Media | Fn | Pintasan | Lainnya) over two rows of
- * icon + label cards. "Sering" fills itself with the buttons used most on
- * this phone (defaults until there is history). Lock needs a long press.
+/** WIN: shared viewer + control area: section tabs (Sering | Sistem | Edit |
+ * Media | Fn | Pintasan | Lainnya) over two rows of icon + label tiles.
+ * "Sering" fills itself with the buttons used most on this phone (defaults
+ * until there is history). Lock needs a long press.
  * The area itself never grows, so the viewer stays the same size. */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as SecureStore from "expo-secure-store";
-import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
-import Text from "../AppText";
-import { MaterialIcons } from "@expo/vector-icons";
-import { COLORS } from "../components";
+import { Alert, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from "react-native";
+import Text, { CAP } from "../AppText";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import ActionMenu, { pressPoint } from "../ActionMenu";
+import { COLORS } from "../theme";
+import { useT } from "../i18n";
 import { useViewerSlot } from "../viewerslot";
-import { rowHeight } from "../tablayout";
+import { GAP, NARROW, SIDE, winRows } from "../tablayout";
+import { useControlHeight } from "../uselayout";
 import { msg } from "../protocol";
 import { addListener, send } from "../connection";
-import Animated, { FadeIn, FadeOut, LayoutAnimationConfig, LinearTransition } from "react-native-reanimated";
+import Animated, { FadeOut, LayoutAnimationConfig, LinearTransition } from "react-native-reanimated";
 import ShortcutEditor from "../shortcuteditor";
 import { setClipSync, useClipSync } from "../clipsync";
-import { MotionModal, MotionPanel, PressScale, SlideTabs, popIn, useLatched } from "../motion";
+import { EASE, MOTION, PressScale, SlideTabs, popIn } from "../motion";
 import { useShortcuts, saveShortcuts } from "../shortcuts";
 import { comboKeys, comboLabel, moveShortcut, removeShortcut, upsertShortcut, MAX_SHORTCUTS } from "../shortcutmath";
 
 // Shortcut tiles slide into place when one is added, moved or removed.
-const SC_LAYOUT = LinearTransition.springify().damping(18).stiffness(220);
+const SC_LAYOUT = LinearTransition.duration(MOTION.moveMs).easing(EASE);
 
+// Labels are i18n keys. Explorer and Browser are in "Sistem".
 const APPS = [
-  { id: "explorer", label: "Files", icon: "folder" },
-  { id: "taskmgr", label: "Task", icon: "assessment" },
-  { id: "notepad", label: "Notes", icon: "description" },
-  { id: "terminal", label: "Term", icon: "terminal" },
-  { id: "browser", label: "Web", icon: "public" },
-  { id: "settings", label: "Set", icon: "settings" },
-  { id: "calc", label: "Calc", icon: "calculate" },
+  { id: "taskmgr", label: "Tugas", icon: "chart-box-outline" },
+  { id: "notepad", label: "Notepad", icon: "note-text-outline" },
+  { id: "terminal", label: "Terminal", icon: "console" },
+  { id: "settings", label: "Setelan", icon: "cog-outline" },
+  { id: "calc", label: "Hitung", icon: "calculator" },
 ];
 const MEDIA = [
-  { a: "pause", icon: "play-arrow", label: "Play/Pause" },
-  { a: "stop", icon: "stop", label: "Stop" },
-  { a: "prev", icon: "skip-previous", label: "Prev" },
-  { a: "next", icon: "skip-next", label: "Next" },
-  { a: "mute", icon: "volume-off", label: "Mute" },
-  { a: "voldown", icon: "volume-down", label: "Vol −" },
-  { a: "volup", icon: "volume-up", label: "Vol +" },
+  { a: "pause", icon: "play-pause", label: "Putar, jeda" },
+  { a: "stop", icon: "stop", label: "Berhenti" },
+  { a: "prev", icon: "skip-previous", label: "Sebelum" },
+  { a: "next", icon: "skip-next", label: "Berikut" },
+  { a: "mute", icon: "volume-off", label: "Bisukan" },
+  { a: "voldown", icon: "volume-minus", label: "Pelankan" },
+  { a: "volup", icon: "volume-plus", label: "Keraskan" },
 ];
 const FKEYS = ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"];
 const SECTIONS = ["Sering", "Sistem", "Edit", "Media", "Fn", "Pintasan", "Lainnya"];
@@ -49,9 +51,6 @@ const SERING_N = 8;
 const SERING_DEFAULT = ["start", "taskview", "desktop", "files", "browser", "copy", "paste", "lock"];
 // Last section survives tab switches (WIN stays mounted, but keep it explicit).
 let lastSection = "Sering";
-const TABS_H = 32;
-const CELL_H = rowHeight(2, [TABS_H]);
-const INPUT_H = 44;
 
 // Usage counts for "Sering" (per phone, survives restarts).
 const STORE_USE = "pcremote.winuse";
@@ -79,12 +78,18 @@ export function seringIds(counts, known, n = SERING_N, defaults = SERING_DEFAULT
   for (const id of defaults) if (out.length < n && !out.includes(id)) out.push(id);
   return out;
 }
-// Bigger touch target without bigger visuals (Win buttons are Type-small).
-// Horizontal slop stays <= gap (3px) so adjacent buttons never overlap and
-// RN can't pick the wrong one; vertical gets a bit more (rows are taller).
-const HIT = { top: 4, bottom: 4, left: 2, right: 2 };
+const tileGap = (winW) => (winW < NARROW ? 4 : GAP);
+
+/** Tile width that puts exactly `cols` in a row of the control area. */
+function tileWidth(winW, cols) {
+  return Math.floor((winW - SIDE * 2 - tileGap(winW) * (cols - 1)) / cols);
+}
 
 export default function WinScreen() {
+  const t = useT();
+  const { width: winW } = useWindowDimensions();
+  const rows = winRows(useControlHeight());
+  const grid = [styles.grid, { gap: tileGap(winW) }];
   const [clip, setClip] = useState("");
   const [url, setUrl] = useState("");
   const [field, setField] = useState("url");
@@ -117,29 +122,25 @@ export default function WinScreen() {
     setEditing(null);
   }
   function deleteShortcut(sc) {
-    Alert.alert("Hapus pintasan?", `${sc.name} (${comboLabel(sc)})`, [
-      { text: "Batal", style: "cancel" },
-      { text: "Hapus", style: "destructive", onPress: () => { saveShortcuts(removeShortcut(shortcuts, sc.id)); setEditing(null); } },
+    Alert.alert(t("Hapus pintasan {name}?", { name: sc.name }), comboLabel(sc), [
+      { text: t("Batal"), style: "cancel" },
+      { text: t("Hapus pintasan"), style: "destructive", onPress: () => { saveShortcuts(removeShortcut(shortcuts, sc.id)); setEditing(null); } },
     ]);
   }
-  // Long-press menu of a shortcut tile: one aligned row per action (the
-  // native Android alert only lays out 3 buttons, so 5 looked scattered).
-  const [scMenu, setScMenu] = useState(null);
-  const [scMenuFrom, setScMenuFrom] = useState(null); // grows out of the held tile
-  const scShown = useLatched(scMenu);
-  function shortcutMenu(sc, e) {
-    setScMenuFrom(e?.nativeEvent ? { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY } : null);
-    setScMenu(sc);
-  }
-  function scAction(a) {
-    const sc = scMenu;
-    setScMenu(null);
-    if (!sc) return;
-    if (a === "edit") setEditing(sc);
-    else if (a === "left") saveShortcuts(moveShortcut(shortcuts, sc.id, -1));
-    else if (a === "right") saveShortcuts(moveShortcut(shortcuts, sc.id, 1));
-    else if (a === "delete") deleteShortcut(sc);
-  }
+  const [scMenu, setScMenu] = useState(null); // {id, from}: the held shortcut tile
+  const held = scMenu && shortcuts.find((x) => x.id === scMenu.id);
+  const heldAt = held ? shortcuts.indexOf(held) : -1;
+  const scItem = held && {
+    icon: "keyboard-outline",
+    title: held.name,
+    sub: comboLabel(held),
+    actions: [
+      { id: "edit", icon: "pencil-outline", label: t("Ubah"), onPress: () => setEditing(held) },
+      { id: "left", icon: "arrow-left", label: t("Geser ke kiri"), disabled: heldAt <= 0, onPress: () => saveShortcuts(moveShortcut(shortcuts, held.id, -1)) },
+      { id: "right", icon: "arrow-right", label: t("Geser ke kanan"), disabled: heldAt >= shortcuts.length - 1, onPress: () => saveShortcuts(moveShortcut(shortcuts, held.id, 1)) },
+      { id: "delete", icon: "trash-can-outline", label: t("Hapus"), danger: true, onPress: () => deleteShortcut(held) },
+    ],
+  };
 
   function releaseApps() {
     if (!appsHeldRef.current) return;
@@ -179,183 +180,183 @@ export default function WinScreen() {
     };
   }, []);
 
-  function Btn({ label, icon, onPress, onLongPress, active, danger, wide, fn, small, four, a11y, sub }) {
+  /** Icon over label; `cols` = tiles per row (4 has room for 14 px labels). */
+  function tile({ id, icon, label, onPress, onLongPress, active, danger, cols, a11y, hint }) {
     return (
       <PressScale
+        key={id}
         onPress={onPress}
         onLongPress={onLongPress}
         delayLongPress={450}
-        hitSlop={HIT}
         accessibilityLabel={a11y || label}
-        style={({ pressed }) => [styles.cell, fn && styles.cellFn, small && styles.cellSmall, four && styles.cellFour, wide && styles.cellWide, active && styles.cellActive, danger && styles.dangerCell, pressed && styles.cellPressed]}
+        accessibilityHint={hint}
+        accessibilityState={active === undefined ? undefined : { selected: active }}
+        style={[styles.cell, { width: tileWidth(winW, cols), height: rows.tile }, rows.tile < 72 && styles.cellTight, winW < NARROW && styles.cellNarrow, active && styles.cellActive]}
       >
-        {icon ? <MaterialIcons name={icon} size={small ? 18 : 20} color={danger ? COLORS.danger : COLORS.text} /> : null}
-        {label ? <Text style={[styles.cellText, active && styles.cellTextActive, danger && styles.dangerText]} numberOfLines={1}>{label}</Text> : null}
-        {sub ? <Text style={styles.cellSub} numberOfLines={1}>{sub}</Text> : null}
+        {!!icon && <MaterialCommunityIcons name={icon} size={rows.tile < 72 ? 22 : 26} color={danger ? COLORS.dangerSoft : COLORS.text} />}
+        <Text cap={rows.tile < 72 || cols > 4 ? 1 : CAP.control} style={[styles.cellText, icon && (cols > 4 || winW < 380) && styles.cellTextSmall, danger && styles.dangerText]} numberOfLines={rows.tile < 72 && winW >= NARROW ? 1 : 2}>
+          {label}
+        </Text>
       </PressScale>
     );
   }
 
+  function openUrl() {
+    if (url.trim()) send(msg.open(url.trim()));
+  }
+
   // Every button that can show up in "Sering", by id.
   const ACT = {
-    start: { icon: "apps", label: "Start", run: () => send(msg.key("win")) },
-    apps: { icon: "swap-horiz", label: "Apps", run: tapApps, active: appsHeld },
-    taskview: { icon: "view-carousel", label: "Task View", run: () => send(msg.combo(["win", "tab"])) },
-    desktop: { icon: "desktop-windows", label: "Desktop", run: () => send(msg.combo(["win", "d"])) },
-    close: { icon: "close", label: "Close", run: () => send(msg.combo(["alt", "f4"])) },
-    esc: { icon: "keyboard-return", label: "Esc", run: () => send(msg.key("esc")) },
-    files: { icon: "folder", label: "Files", run: () => send(msg.open("explorer")) },
-    browser: { icon: "public", label: "Browser", run: () => send(msg.open("browser")) },
-    lock: { icon: "lock", label: lockHint ? "Tahan…" : "Kunci", sub: "tahan", danger: true, a11y: "Kunci PC (tahan)", run: tapLock, long: () => send(msg.lock()) },
-    copy: { icon: "content-copy", label: "Copy", run: () => send(msg.combo(["ctrl", "c"])) },
-    paste: { icon: "content-paste", label: "Paste", run: () => send(msg.combo(["ctrl", "v"])) },
-    cut: { icon: "content-cut", label: "Cut", run: () => send(msg.combo(["ctrl", "x"])) },
-    selectall: { icon: "select-all", label: "Select all", run: () => send(msg.combo(["ctrl", "a"])) },
-    undo: { icon: "undo", label: "Undo", run: () => send(msg.combo(["ctrl", "z"])) },
-    redo: { icon: "redo", label: "Redo", run: () => send(msg.combo(["ctrl", "y"])) },
-    save: { icon: "save", label: "Save", run: () => send(msg.combo(["ctrl", "s"])) },
-    find: { icon: "search", label: "Find", run: () => send(msg.combo(["ctrl", "f"])) },
+    start: { icon: "microsoft-windows", label: "Start", run: () => send(msg.key("win")) },
+    apps: { icon: "swap-horizontal", label: "Alt+Tab", run: tapApps, active: appsHeld },
+    taskview: { icon: "card-multiple-outline", label: "Task View", run: () => send(msg.combo(["win", "tab"])) },
+    desktop: { icon: "monitor", label: "Desktop", run: () => send(msg.combo(["win", "d"])) },
+    close: { icon: "close-box-outline", label: t("Tutup"), run: () => send(msg.combo(["alt", "f4"])) },
+    esc: { icon: "keyboard-esc", label: "Esc", run: () => send(msg.key("esc")) },
+    files: { icon: "folder-outline", label: "Explorer", run: () => send(msg.open("explorer")) },
+    browser: { icon: "web", label: "Browser", run: () => send(msg.open("browser")) },
+    lock: { icon: "lock-outline", label: lockHint ? t("Tahan") : t("Kunci PC"), danger: true, a11y: t("Kunci PC"), hint: t("Tahan untuk mengunci"), run: tapLock, long: () => send(msg.lock()) },
+    copy: { icon: "content-copy", label: t("Salin"), run: () => send(msg.combo(["ctrl", "c"])) },
+    paste: { icon: "content-paste", label: t("Tempel"), run: () => send(msg.combo(["ctrl", "v"])) },
+    cut: { icon: "content-cut", label: t("Potong"), run: () => send(msg.combo(["ctrl", "x"])) },
+    selectall: { icon: "select-all", label: t("Pilih semua"), run: () => send(msg.combo(["ctrl", "a"])) },
+    undo: { icon: "undo", label: t("Urungkan"), run: () => send(msg.combo(["ctrl", "z"])) },
+    redo: { icon: "redo", label: t("Ulangi"), run: () => send(msg.combo(["ctrl", "y"])) },
+    save: { icon: "content-save-outline", label: t("Simpan"), run: () => send(msg.combo(["ctrl", "s"])) },
+    find: { icon: "magnify", label: t("Cari"), run: () => send(msg.combo(["ctrl", "f"])) },
   };
-  for (const m of MEDIA) ACT["media_" + m.a] = { icon: m.icon, label: m.label, a11y: m.a, run: () => send(msg.media(m.a)) };
+  for (const m of MEDIA) ACT["media_" + m.a] = { icon: m.icon, label: t(m.label), run: () => send(msg.media(m.a)) };
   const KNOWN = Object.keys(ACT);
   // Ranked when the section opens, so buttons never jump under the finger.
   const sering = useMemo(() => seringIds(use.counts, KNOWN), [section]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function renderAct(id, four) {
+  function renderAct(id, cols) {
     const a = ACT[id];
     if (!a) return null;
-    return (
-      <Btn
-        key={id}
-        icon={a.icon}
-        label={a.label}
-        sub={a.sub}
-        a11y={a.a11y}
-        active={a.active}
-        danger={a.danger}
-        four={four}
-        onPress={() => {
-          if (!a.long) countUse(id);
-          a.run();
-        }}
-        onLongPress={
-          a.long
-            ? () => {
-                countUse(id);
-                setLockHint(false);
-                a.long();
-              }
-            : undefined
-        }
-      />
-    );
+    return tile({
+      ...a,
+      id,
+      cols,
+      onPress: () => {
+        if (!a.long) countUse(id);
+        a.run();
+      },
+      onLongPress: a.long
+        ? () => {
+            countUse(id);
+            setLockHint(false);
+            a.long();
+          }
+        : undefined,
+    });
   }
 
+  const third = { width: tileWidth(winW, 3), height: rows.tile };
   const controls = (
     <LayoutAnimationConfig skipEntering>
       <SlideTabs
+        kind="tab"
+        scroll
         items={SECTIONS}
         value={section}
         onChange={setSection}
         style={styles.tabs}
-        tabStyle={(sec) => [styles.tab, (sec === "Sering" || sec === "Pintasan" || sec === "Lainnya") && styles.tabWide]}
-        activeColor={styles.tabActive.backgroundColor}
+        tabStyle={styles.tab}
+        activeColor={COLORS.chip}
+        radius={12}
         renderLabel={(sec, on) => (
-          <Text style={[styles.tabText, on && styles.tabTextActive]} numberOfLines={1}>
-            {sec === "Sering" ? "★ Sering" : sec}
+          <Text cap={CAP.control} style={[styles.tabText, on && styles.tabTextActive]} numberOfLines={1}>
+            {t(sec)}
           </Text>
         )}
       />
-      <Animated.View key={section} entering={FadeIn.duration(150)} style={styles.ctl}>
-        {section === "Sering" && <View style={styles.grid}>{sering.map((id) => renderAct(id, true))}</View>}
-        {section === "Sistem" && <View style={styles.grid}>{SISTEM.map((id) => renderAct(id, false))}</View>}
-        {section === "Edit" && <View style={styles.grid}>{EDIT.map((id) => renderAct(id, true))}</View>}
-        {section === "Media" && <View style={styles.grid}>{MEDIA.map((m) => renderAct("media_" + m.a, true))}</View>}
-        {section === "Fn" && (
-          <View style={styles.grid}>
-            {FKEYS.map((k) => (
-              <Btn key={k} label={k.toUpperCase()} fn onPress={() => send(msg.key(k))} />
-            ))}
-          </View>
-        )}
+      <View style={styles.ctl}>
+        {section === "Sering" && <View style={grid}>{sering.map((id) => renderAct(id, 4))}</View>}
+        {section === "Sistem" && <View style={grid}>{SISTEM.map((id) => renderAct(id, 5))}</View>}
+        {section === "Edit" && <View style={grid}>{EDIT.map((id) => renderAct(id, 4))}</View>}
+        {section === "Media" && <View style={grid}>{MEDIA.map((m) => renderAct("media_" + m.a, 4))}</View>}
+        {section === "Fn" && <View style={grid}>{FKEYS.map((k) => tile({ id: k, label: k.toUpperCase(), cols: 6, onPress: () => send(msg.key(k)) }))}</View>}
         {section === "Pintasan" && (
-          <ScrollView contentContainerStyle={styles.grid} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+          <ScrollView contentContainerStyle={grid} nestedScrollEnabled showsVerticalScrollIndicator={false}>
             {shortcuts.map((sc) => (
-              <Animated.View key={sc.id} entering={popIn} exiting={FadeOut.duration(150)} layout={SC_LAYOUT} style={styles.scWrap}>
-              <PressScale
-                onPress={() => send(msg.combo(comboKeys(sc)))}
-                onLongPress={(e) => shortcutMenu(sc, e)}
-                delayLongPress={380}
-                hitSlop={HIT}
-                accessibilityLabel={`${sc.name}, ${comboLabel(sc)}`}
-                style={({ pressed }) => [styles.cell, styles.scCell, styles.scFill, pressed && styles.cellPressed]}
-              >
-                <Text style={styles.scName} numberOfLines={1}>{sc.name}</Text>
-                <Text style={styles.scCombo} numberOfLines={1}>{comboLabel(sc)}</Text>
-              </PressScale>
+              <Animated.View key={sc.id} entering={popIn} exiting={FadeOut.duration(MOTION.closeMs)} layout={SC_LAYOUT}>
+                <PressScale
+                  onPress={() => send(msg.combo(comboKeys(sc)))}
+                  onLongPress={(e) => setScMenu({ id: sc.id, from: pressPoint(e) })}
+                  delayLongPress={380}
+                  accessibilityLabel={`${sc.name}, ${comboLabel(sc)}`}
+                  accessibilityHint={t("Tahan untuk pilihan lain")}
+                  style={[styles.cell, styles.scCell, third]}
+                >
+                  <Text cap={CAP.control} style={styles.scName} numberOfLines={rows.tile < 72 ? 1 : 2}>
+                    {sc.name}
+                  </Text>
+                  <Text cap={CAP.dense} style={styles.scCombo} numberOfLines={1}>
+                    {comboLabel(sc)}
+                  </Text>
+                </PressScale>
               </Animated.View>
             ))}
             {shortcuts.length < MAX_SHORTCUTS ? (
-              <Animated.View key="__add" layout={SC_LAYOUT} style={styles.scWrap}>
-              <PressScale onPress={() => setEditing({})} hitSlop={HIT} style={({ pressed }) => [styles.cell, styles.scCell, styles.scAdd, styles.scFill, pressed && styles.cellPressed]}>
-                <MaterialIcons name="add" size={16} color={COLORS.muted} />
-                <Text style={styles.scAddText}>{shortcuts.length ? "Tambah" : "Tambah pintasan"}</Text>
-              </PressScale>
+              <Animated.View key="__add" layout={SC_LAYOUT}>
+                <PressScale onPress={() => setEditing({})} style={[styles.cell, styles.scAdd, third]} accessibilityLabel={t("Tambah pintasan")}>
+                  <MaterialCommunityIcons name="plus" size={22} color={COLORS.muted} />
+                  <Text cap={CAP.control} style={styles.scAddText}>{t("Tambah")}</Text>
+                </PressScale>
               </Animated.View>
             ) : null}
           </ScrollView>
         )}
         {section === "Lainnya" && (
           <View style={styles.more}>
-            <View style={styles.grid}>
-              {APPS.map((a) => (
-                <Btn key={a.id} icon={a.icon} label={a.label} small a11y={a.id} onPress={() => send(msg.open(a.id))} />
-              ))}
-            </View>
-            {/* One input row for both: URL to open, or the PC clipboard. */}
-            <View style={[styles.row, { height: INPUT_H }]}>
-              <Pressable onPress={() => setField(field === "url" ? "clip" : "url")} hitSlop={HIT} style={[styles.go, styles.goAlt]}>
-                <Text style={styles.goText}>{field === "url" ? "URL" : "Clip"} ⇄</Text>
-              </Pressable>
-              {field === "url" ? (
-                <TextInput style={styles.input} value={url} onChangeText={setUrl} placeholder="https://…" placeholderTextColor={COLORS.dim} autoCapitalize="none" />
-              ) : (
-                <TextInput style={styles.input} value={clip} onChangeText={setClip} placeholder="Clipboard PC (kosong)" placeholderTextColor={COLORS.dim} />
-              )}
-              {field === "url" ? (
-                <Pressable onPress={() => url.trim() && send(msg.open(url.trim()))} hitSlop={HIT} style={[styles.go, styles.goPrimary]}>
-                  <Text style={styles.goPrimaryText}>Go</Text>
-                </Pressable>
-              ) : (
-                <>
-                  {/* Auto = clipboard follows both ways (clipsync.js). */}
-                  <Pressable
-                    onPress={() => setClipSync(!clipAuto)}
-                    hitSlop={HIT}
-                    style={[styles.go, clipAuto ? styles.goOn : styles.goAlt]}
-                    accessibilityLabel={clipAuto ? "Matikan sinkron clipboard otomatis" : "Nyalakan sinkron clipboard otomatis"}
-                  >
-                    <MaterialIcons name={clipAuto ? "sync" : "sync-disabled"} size={16} color={clipAuto ? COLORS.text : COLORS.muted} />
-                    <Text style={[styles.goSmall, !clipAuto && styles.goSmallOff]}>Auto</Text>
-                  </Pressable>
-                  <Pressable onPress={() => send(msg.clipboard(clip))} hitSlop={HIT} style={[styles.go, styles.goPrimary]}>
-                    <Text style={styles.goPrimaryText}>Set</Text>
-                  </Pressable>
-                  {!clipAuto && (
-                    <Pressable onPress={() => send(msg.clipboard())} hitSlop={HIT} style={[styles.go, styles.goIcon]} accessibilityLabel="Ambil clipboard PC">
-                      <MaterialIcons name="refresh" size={16} color={COLORS.text} />
-                    </Pressable>
-                  )}
-                </>
-              )}
+            <View style={grid}>{APPS.map((a) => tile({ id: a.id, icon: a.icon, label: t(a.label), cols: 5, onPress: () => send(msg.open(a.id)) }))}</View>
+            {/* One input row for both: an address to open, or the PC clipboard. */}
+            <View style={styles.row}>
+              <PressScale
+                onPress={() => setField(field === "url" ? "clip" : "url")}
+                style={styles.swap}
+                accessibilityLabel={field === "url" ? t("Ganti ke clipboard PC") : t("Ganti ke alamat web")}
+              >
+                <MaterialCommunityIcons name={field === "url" ? "link-variant" : "clipboard-outline"} size={20} color={COLORS.text} />
+                <MaterialCommunityIcons name="chevron-down" size={16} color={COLORS.muted} />
+              </PressScale>
+              <View style={styles.inputBox}>
+                {field === "url" ? (
+                  <TextInput style={styles.input} value={url} onChangeText={setUrl} onSubmitEditing={openUrl} placeholder="https://contoh.com" placeholderTextColor={COLORS.muted} accessibilityLabel={t("Alamat web")} autoCapitalize="none" autoCorrect={false} keyboardType="url" returnKeyType="go" />
+                ) : (
+                  <TextInput style={styles.input} value={clip} onChangeText={setClip} placeholder={t("Clipboard PC kosong")} placeholderTextColor={COLORS.muted} accessibilityLabel={t("Isi clipboard PC")} />
+                )}
+                {field === "clip" && (
+                  <>
+                    {!clipAuto && (
+                      <PressScale onPress={() => send(msg.clipboard())} style={styles.inBtn} accessibilityLabel={t("Ambil clipboard PC")}>
+                        <MaterialCommunityIcons name="refresh" size={20} color={COLORS.text} />
+                      </PressScale>
+                    )}
+                    {/* Auto = clipboard follows both ways (clipsync.js). */}
+                    <PressScale
+                      onPress={() => setClipSync(!clipAuto)}
+                      style={[styles.inBtn, clipAuto && styles.inBtnOn]}
+                      accessibilityRole="switch"
+                      accessibilityState={{ checked: clipAuto }}
+                      accessibilityLabel={t("Samakan clipboard otomatis")}
+                    >
+                      <MaterialCommunityIcons name={clipAuto ? "sync" : "sync-off"} size={20} color={clipAuto ? COLORS.text : COLORS.muted} />
+                    </PressScale>
+                  </>
+                )}
+              </View>
+              <PressScale onPress={field === "url" ? openUrl : () => send(msg.clipboard(clip))} style={styles.go}>
+                <Text cap={CAP.control} style={styles.goText}>{field === "url" ? t("Buka") : t("Kirim")}</Text>
+              </PressScale>
             </View>
           </View>
         )}
-      </Animated.View>
+      </View>
     </LayoutAnimationConfig>
   );
-  useViewerSlot("Win", { title: "Win", onTap: releaseApps, controls });
-  // The shortcut editor is a Modal, so it shows from this (empty) tab scene.
+  useViewerSlot("Win", { onTap: releaseApps, controls });
+  // Both are Modals, so they show from this (empty) tab scene.
   return (
     <>
       <ShortcutEditor
@@ -365,108 +366,37 @@ export default function WinScreen() {
         onDelete={editing?.id ? () => deleteShortcut(editing) : null}
         onClose={() => setEditing(null)}
       />
-      <MotionModal visible={!!scMenu} onRequestClose={() => setScMenu(null)}>
-        <Pressable style={styles.menuShade} onPress={() => setScMenu(null)}>
-          {!!scShown && (
-            <MotionPanel from={scMenuFrom}>
-              <Pressable style={styles.menuSheet} onPress={() => {}}>
-                <View style={styles.menuHead}>
-                  <View style={styles.menuIcon}>
-                    <MaterialIcons name="keyboard" size={20} color={COLORS.text} />
-                  </View>
-                  <View style={styles.menuHeadText}>
-                    <Text style={styles.menuTitle} numberOfLines={1}>{scShown.name}</Text>
-                    <Text style={styles.menuSub} numberOfLines={1}>{comboLabel(scShown)}</Text>
-                  </View>
-                </View>
-                {(() => {
-                  const i = shortcuts.findIndex((x) => x.id === scShown.id);
-                  return [
-                    ["edit", "Edit", "edit", false],
-                    ["left", "Geser kiri", "arrow-back", i <= 0],
-                    ["right", "Geser kanan", "arrow-forward", i < 0 || i >= shortcuts.length - 1],
-                    ["delete", "Hapus", "delete-outline", false],
-                  ].map(([a, label, icon, off]) => (
-                    <Pressable
-                      key={a}
-                      disabled={off}
-                      onPress={() => scAction(a)}
-                      style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed, off && styles.menuItemOff]}
-                    >
-                      <MaterialIcons name={icon} size={20} color={a === "delete" ? COLORS.danger : COLORS.text} />
-                      <Text style={[styles.menuText, a === "delete" && styles.menuDanger]}>{label}</Text>
-                    </Pressable>
-                  ));
-                })()}
-                <View style={styles.menuSep} />
-                <Pressable onPress={() => setScMenu(null)} style={({ pressed }) => [styles.menuItem, styles.menuCancel, pressed && styles.menuItemPressed]}>
-                  <Text style={styles.menuCancelText}>Batal</Text>
-                </Pressable>
-              </Pressable>
-            </MotionPanel>
-          )}
-        </Pressable>
-      </MotionModal>
+      <ActionMenu item={scItem} from={scMenu?.from} onClose={() => setScMenu(null)} />
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bg },
   ctl: { flex: 1, overflow: "hidden" },
-  tabs: { flexDirection: "row", gap: 2, height: TABS_H, backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, padding: 1 },
-  tab: { flex: 1, minWidth: 0, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  tabWide: { flex: 1.45 },
-  tabActive: { backgroundColor: COLORS.chip },
-  tabText: { color: COLORS.muted, fontWeight: "700", fontSize: 11 },
-  tabTextActive: { color: COLORS.text },
-  more: { gap: 6 },
-  // 5 per row -> every section (max 9-10 buttons) fits in two rows.
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  cell: { width: "18.4%", flexGrow: 1, height: CELL_H, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, alignItems: "center", justifyContent: "center", gap: 3, paddingHorizontal: 2 },
-  cellFn: { width: "15%" },
-  cellFour: { width: "23%" },
-  cellSmall: { width: "12.5%" },
-  cellWide: { width: "48%" },
-  cellActive: { backgroundColor: COLORS.chip },
-  cellPressed: { opacity: 0.6 },
-  dangerCell: { backgroundColor: COLORS.bg, borderColor: COLORS.line },
-  dangerText: { color: COLORS.danger },
-  cellText: { color: COLORS.text, fontWeight: "600", fontSize: 11 },
-  cellSub: { color: "rgba(239,68,68,0.6)", fontSize: 9, fontWeight: "500" },
-  cellTextActive: { color: COLORS.text },
-  scCell: { width: "31.5%", alignItems: "flex-start", paddingHorizontal: 8 },
-  scWrap: { width: "31.5%", flexGrow: 1 },
-  scFill: { width: "100%" },
-  scName: { color: COLORS.text, fontWeight: "800", fontSize: 11 },
-  scCombo: { color: COLORS.muted, fontSize: 9 },
-  scAdd: { backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, borderStyle: "dashed", alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 4 },
-  scAddText: { color: COLORS.muted, fontWeight: "800", fontSize: 11 },
-  row: { flexDirection: "row", gap: 6 },
-  input: { flex: 1, height: INPUT_H, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, color: COLORS.text, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 0 },
-  goIcon: { minWidth: 40 },
-  go: { backgroundColor: COLORS.chip, borderRadius: 10, minWidth: 48, paddingHorizontal: 8, height: INPUT_H, alignItems: "center", justifyContent: "center" },
-  goAlt: { paddingHorizontal: 7, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line },
-  goPrimary: { backgroundColor: COLORS.fill },
-  goPrimaryText: { color: COLORS.onFill, fontWeight: "800", fontSize: 12 },
-  goSmallOff: { color: COLORS.muted },
-  // Shortcut long-press menu (same look as the Jendela menu in winbar.js).
-  menuShade: { flex: 1, justifyContent: "center", padding: 28 },
-  menuSheet: { backgroundColor: COLORS.card, borderRadius: 12, borderWidth: 1, borderColor: COLORS.line, overflow: "hidden", paddingBottom: 4 },
-  menuHead: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderBottomWidth: 1, borderBottomColor: COLORS.line },
-  menuIcon: { width: 40, height: 40, borderRadius: 10, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
-  menuHeadText: { flex: 1, minWidth: 0 },
-  menuTitle: { color: COLORS.text, fontSize: 16, fontWeight: "700" },
-  menuSub: { color: COLORS.muted, fontSize: 12, fontWeight: "600", marginTop: 2 },
-  menuItem: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 18, height: 48 },
-  menuItemPressed: { backgroundColor: "rgba(255,255,255,0.06)" },
-  menuItemOff: { opacity: 0.35 },
-  menuText: { color: COLORS.text, fontSize: 14, fontWeight: "500" },
-  menuDanger: { color: COLORS.danger },
-  menuSep: { height: StyleSheet.hairlineWidth, backgroundColor: COLORS.line, marginTop: 4 },
-  menuCancel: { justifyContent: "center" },
-  menuCancelText: { color: COLORS.muted, fontSize: 14, fontWeight: "600" },
-  goOn: { backgroundColor: COLORS.chip },
-  goSmall: { color: COLORS.text, fontWeight: "700", fontSize: 9 },
-  goText: { color: COLORS.text, fontWeight: "800", fontSize: 12 },
+  tabs: { flexDirection: "row", gap: 4 },
+  tab: { height: 44, paddingHorizontal: 14, alignItems: "center", justifyContent: "center" },
+  tabText: { color: COLORS.muted, fontWeight: "500", fontSize: 14 },
+  tabTextActive: { color: COLORS.text, fontWeight: "600" },
+  more: { gap: GAP },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: GAP },
+  cell: { backgroundColor: COLORS.card, borderRadius: 16, alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 4 },
+  cellTight: { gap: 2 },
+  cellNarrow: { paddingHorizontal: 1, gap: 2 },
+  cellActive: { backgroundColor: COLORS.hi },
+  cellText: { color: COLORS.text, fontSize: 14, textAlign: "center" },
+  cellTextSmall: { fontSize: 12 },
+  dangerText: { color: COLORS.dangerSoft },
+  scCell: { alignItems: "flex-start", gap: 4, paddingHorizontal: 12 },
+  scName: { color: COLORS.text, fontWeight: "500", fontSize: 14 },
+  scCombo: { color: COLORS.muted, fontSize: 12 },
+  scAdd: { backgroundColor: "transparent", borderWidth: 1, borderColor: COLORS.hi, borderStyle: "dashed", gap: 4 },
+  scAddText: { color: COLORS.muted, fontSize: 14 },
+  row: { flexDirection: "row", gap: GAP, height: 48 },
+  swap: { width: 60, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2, borderRadius: 12, backgroundColor: COLORS.card },
+  inputBox: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.dim, borderRadius: 12, paddingRight: 2 },
+  input: { flex: 1, minWidth: 0, height: 46, color: COLORS.text, fontSize: 16, paddingHorizontal: 12, paddingVertical: 0 },
+  inBtn: { width: 40, height: 40, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  inBtnOn: { backgroundColor: COLORS.hi },
+  go: { minWidth: 64, paddingHorizontal: 12, borderRadius: 12, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
+  goText: { color: COLORS.text, fontWeight: "600", fontSize: 14 },
 });

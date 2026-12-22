@@ -7,7 +7,7 @@ import { PORT } from "./fixed.js";
 import { displayCode, loadLock, revokeLock } from "./lock.js";
 import { comboPlan, describeKey, inputStructSize, monitorPoint, screenSize, stickyComboPlan, toVirtualAbs } from "./input.js";
 import { pcKeysFromMobileKey, sameKeySet } from "./keypress.js";
-import { tunnelBackoffMs, wokeFromSleep } from "./keepalive.js";
+import { TUNNEL_WARMUP_MS, orderTunnels, tunnelBackoffMs, tunnelUnhealthy, wokeFromSleep } from "./keepalive.js";
 import { lanAddresses } from "./lan.js";
 import { QUALITY, applyCrop, applyTune, encodeProfile, frameFingerprint, resolveDestWidth } from "./monitors.js";
 import { creditByline, PROJECT_URL } from "./credits.js";
@@ -371,6 +371,29 @@ function testKeepalive() {
   pass("sleep gap and tunnel backoff");
 }
 
+function testTunnelHealth() {
+  // A new trycloudflare.com name can take minutes to appear in DNS. Killing
+  // it early gives a new name that starts the same wait again, forever.
+  assert(!tunnelUnhealthy({ fails: 3, everOk: false, ageMs: 90_000 }), "new tunnel keeps its name while DNS catches up");
+  assert(!tunnelUnhealthy({ fails: 20, everOk: false, ageMs: TUNNEL_WARMUP_MS - 1 }), "still warming up");
+  assert(tunnelUnhealthy({ fails: 3, everOk: false, ageMs: TUNNEL_WARMUP_MS }), "never reachable after warm-up");
+  assert(!tunnelUnhealthy({ fails: 2, everOk: true, ageMs: 3_600_000 }), "two misses are a blip");
+  assert(tunnelUnhealthy({ fails: 3, everOk: true, ageMs: 120_000 }), "a tunnel that worked and died restarts fast");
+  pass("tunnel health: warm-up vs dead");
+}
+
+function testTunnelOrder() {
+  // Two tunnels run at once; the phone gets every address, reachable first.
+  const slots = [
+    { url: "wss://a.trycloudflare.com", lastOk: false },
+    { url: "wss://b.trycloudflare.com", lastOk: true },
+    { url: "", lastOk: false },
+  ];
+  assert(orderTunnels(slots).join(",") === "wss://b.trycloudflare.com,wss://a.trycloudflare.com", "reachable first, empty dropped");
+  assert(orderTunnels([{ url: "", lastOk: false }]).length === 0, "no address yet");
+  pass("tunnel order: reachable spare first");
+}
+
 function testLanAddresses() {
   const nets = {
     eth: [
@@ -442,6 +465,8 @@ try {
   testTrayAndShortcuts();
   testWebcamParse();
   testKeepalive();
+  testTunnelHealth();
+  testTunnelOrder();
   testLanAddresses();
   testLock();
 } catch (err) {

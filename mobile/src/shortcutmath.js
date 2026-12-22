@@ -13,7 +13,7 @@ export const SC_SYMBOLS = ["/", "\\", ".", ",", ";", "'", "-", "=", "[", "]", "`
 export const SC_FKEYS = Array.from({ length: 12 }, (_, i) => `f${i + 1}`);
 export const SC_NAMED = ["enter", "esc", "tab", "space", "backspace", "delete", "insert", "home", "end", "pageup", "pagedown", "up", "down", "left", "right"];
 const NAMED_LABEL = {
-  enter: "Enter", esc: "Esc", tab: "Tab", space: "Spasi", backspace: "Backspace", delete: "Del", insert: "Ins",
+  enter: "Enter", esc: "Esc", tab: "Tab", space: "Space", backspace: "Backspace", delete: "Del", insert: "Ins",
   home: "Home", end: "End", pageup: "PgUp", pagedown: "PgDn", up: "↑", down: "↓", left: "←", right: "→",
 };
 

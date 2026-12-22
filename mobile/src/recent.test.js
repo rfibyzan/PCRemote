@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { agoText, newestAnnounce, parseRecent, removeRecent, upsertRecent } from "./recent.js";
+import { agoView, newestAnnounce, parseRecent, removeRecent, upsertRecent } from "./recent.js";
 import { createConnLog, formatLog } from "./connlog.js";
 
 let n = 0;
@@ -31,9 +31,9 @@ t("newest announce wins", () => {
   assert.equal(newestAnnounce([]), null);
 });
 t("ago", () => {
-  assert.equal(agoText(1000, 1000 + 5000), "baru saja");
-  assert.equal(agoText(0, 5), "");
-  assert.equal(agoText(0 + 1, 1 + 3 * 3600 * 1000), "3 jam lalu");
+  assert.equal(agoView(1000, 1000 + 5000).text, "baru saja");
+  assert.equal(agoView(0, 5), null);
+  assert.deepEqual(agoView(0 + 1, 1 + 3 * 3600 * 1000), { text: "{n} jam lalu", vars: { n: 3 } });
 });
 t("conn log dedupe + order", () => {
   const log = createConnLog(3);

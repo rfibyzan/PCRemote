@@ -31,4 +31,7 @@ assert.ok(!isLocalRequest(req("127.0.0.1", { host: "evil.example:18765" })), "DN
 assert.equal(linkOf(req("127.0.0.1", { "cf-connecting-ip": "36.1.2.3" })).link, "internet");
 assert.equal(linkOf(req("192.168.1.9")).link, "wifi");
 assert.equal(linkOf(req("::1")).link, "usb");
+assert.equal(linkOf(req("100.98.158.38")).link, "tailscale", "Tailscale range 100.64.0.0/10");
+assert.equal(linkOf(req("100.127.255.1")).link, "tailscale");
+assert.equal(linkOf(req("100.128.0.1")).link, "wifi", "outside 100.64.0.0/10");
 console.log("devices: ok");

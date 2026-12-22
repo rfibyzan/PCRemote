@@ -1,6 +1,6 @@
 // DashDataTest.cs: checks DashState.Parse and DashText/DashLayout. Console
 // program, run by launcher\build.bat and CI before PCRemote.exe is built:
-//   csc /nologo /noconfig /target:exe /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /out:DashDataTest.exe DashDataTest.cs DashData.cs DashClient.cs
+//   csc /nologo /noconfig /target:exe /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /out:DashDataTest.exe DashDataTest.cs DashData.cs DashClient.cs DashLang.cs
 // Prints "DashDataTest: ok" and exits 0 when all cases pass.
 
 using System;
@@ -28,7 +28,7 @@ namespace PCRemote
         private const string Full = "{"
             + "\"name\":\"PC Rafi\",\"code\":\"123 456\",\"codeRaw\":\"123456\",\"ip\":\"192.168.1.2\","
             + "\"monitors\":2,\"version\":\"1.6.10\",\"checkText\":\"Terbaru\",\"restartSupported\":true,"
-            + "\"lan\":true,\"internet\":false,\"now\":1796600000000,"
+            + "\"lan\":true,\"internet\":false,\"tunnel\":true,\"now\":1796600000000,"
             + "\"phones\":["
             + "{\"id\":\"a\",\"name\":\"Galaxy S23\",\"model\":\"SM-S911B\",\"os\":\"Android 14\",\"app\":\"1.6.10\",\"link\":\"wifi\",\"ip\":\"192.168.1.5\",\"since\":1796599280000},"
             + "{\"id\":\"b\",\"name\":\"Pixel\",\"model\":\"\",\"os\":\"\",\"app\":\"\",\"link\":\"internet\",\"ip\":\"1.2.3.4\",\"since\":1796599000000}],"
@@ -42,6 +42,7 @@ namespace PCRemote
 
         private static int Main()
         {
+            DashLang.Use("id"); // not the language saved on this PC
             Check(DashClient.Classify(200, "application/json", Full) == DashProbe.Native, "Classify native");
             Check(DashClient.Classify(200, "text/html", "<!doctype html>") == DashProbe.OldAgent, "Classify html");
             Check(DashClient.Classify(404, "", "") == DashProbe.OldAgent, "Classify 404");
@@ -53,6 +54,8 @@ namespace PCRemote
             Check(err != null && (string)err["error"] == "x", "ParseReply 409 keeps error");
             Check(DashClient.ParseReply(403, "Forbidden") == null, "ParseReply 403 text");
             Check(DashClient.ParseReply(0, "{\"ok\":true}") == null, "ParseReply status 0");
+
+            Eq(DashText.Unbroken("Wi-Fi · 12 menit · Android 14"), "Wi-Fi\u00a0· 12\u00a0menit\u00a0· Android\u00a014", "Unbroken");
 
             Check(DashState.Parse(null) == null, "Parse(null)");
             Check(DashState.Parse("") == null, "Parse(empty)");
@@ -72,6 +75,7 @@ namespace PCRemote
                 Eq(s.CheckText, "Terbaru", "CheckText");
                 Check(s.RestartSupported, "RestartSupported");
                 Check(s.Lan && !s.Internet, "Lan/Internet");
+                Check(s.Tunnel, "Tunnel");
                 Check(s.Now == 1796600000000L, "Now long");
                 Check(s.Phones.Count == 2, "Phones count");
                 Eq(s.Phones[0].Name, "Galaxy S23", "Phone0 name");
@@ -146,6 +150,10 @@ namespace PCRemote
             Eq(DashText.LinkLabel("wifi"), "Wi-Fi", "LinkLabel wifi");
             Eq(DashText.LinkLabel("internet"), "Internet", "LinkLabel internet");
             Eq(DashText.LinkLabel("usb"), "USB", "LinkLabel usb");
+            Eq(DashText.LinkLabel("tailscale"), "Tailscale", "LinkLabel tailscale");
+            Eq(DashText.InternetText(true, true), "Siap", "InternetText reachable");
+            Eq(DashText.InternetText(false, true), "Menunggu Cloudflare…", "InternetText waiting");
+            Eq(DashText.InternetText(false, false), "Menyiapkan…", "InternetText starting");
             Eq(DashText.LinkLabel("zzz"), "zzz", "LinkLabel other");
             Eq(DashText.LinkLabel(""), "?", "LinkLabel empty");
 

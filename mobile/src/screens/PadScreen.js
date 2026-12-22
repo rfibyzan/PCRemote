@@ -3,6 +3,6 @@
 import { useViewerSlot } from "../viewerslot";
 
 export default function PadScreen() {
-  useViewerSlot("Pad", { title: "Pad", touchpad: true, actions: true });
+  useViewerSlot("Pad", { touchpad: true, actions: true });
   return null;
 }

@@ -15,4 +15,4 @@ export function optionalModule(load) {
 }
 
 /** Shown when a feature needs a newer app build. */
-export const NEEDS_NEW_BUILD = "Fitur ini butuh versi app terbaru (build ulang / update APK).";
+export const NEEDS_NEW_BUILD = "Aplikasi di HP ini perlu diperbarui.";
