@@ -6,14 +6,16 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Linking, StyleSheet, View } from "react-native";
-import Animated, { FadeInUp, FadeOutUp } from "react-native-reanimated";
+import Animated from "react-native-reanimated";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import Text from "./AppText";
-import { COLORS } from "./components";
-import { PressScale } from "./motion";
+import Button from "./Button";
+import { useT } from "./i18n";
+import { useBarMotion } from "./motion";
+import { COLORS } from "./theme";
 import { addListener, getStatus } from "./connection";
 import { CHECK_EVERY_MS, RELEASES_API, decideUpdate } from "./updatemath";
 
@@ -33,6 +35,8 @@ async function fetchLatest() {
 }
 
 export default function UpdateBanner() {
+  const t = useT();
+  const bar = useBarMotion();
   const insets = useSafeAreaInsets();
   const [release, setRelease] = useState(null);
   const [pcVersion, setPcVersion] = useState(() => String(getStatus().hello?.version || ""));
@@ -75,22 +79,23 @@ export default function UpdateBanner() {
     setDismissed(upd.tag);
     SecureStore.setItemAsync(DISMISS_KEY, upd.tag).catch(() => {});
   };
-  const sub = upd.source === "pc" ? `PC sudah ${upd.tag}, app ini masih v${APP_VERSION}.` : `Kamu memakai v${APP_VERSION}. Unduh APK, lalu pasang.`;
+  const sub =
+    upd.source === "pc"
+      ? t("PC sudah {tag}, aplikasi ini masih v{now}.", { tag: upd.tag, now: APP_VERSION })
+      : t("Kamu memakai v{now}. Unduh APK, lalu pasang.", { now: APP_VERSION });
 
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { top: insets.top + 8 }]}>
       <GestureDetector gesture={shield}>
-        <Animated.View collapsable={false} entering={FadeInUp.duration(220)} exiting={FadeOutUp.duration(160)} style={styles.card}>
+        <Animated.View collapsable={false} {...bar} style={styles.card}>
           <View style={styles.texts}>
-            <Text style={styles.title}>Versi baru {upd.tag} tersedia</Text>
+            <Text style={styles.title}>{t("Versi baru {tag} tersedia", { tag: upd.tag })}</Text>
             <Text style={styles.sub}>{sub}</Text>
           </View>
-          <PressScale onPress={later} style={styles.later} accessibilityLabel="Nanti">
-            <Text style={styles.laterText}>Nanti</Text>
-          </PressScale>
-          <PressScale onPress={() => Linking.openURL(upd.url).catch(() => {})} style={styles.get} accessibilityLabel={`Unduh ${upd.tag}`}>
-            <Text style={styles.getText}>Unduh</Text>
-          </PressScale>
+          <View style={styles.btns}>
+            <Button label={t("Nanti")} onPress={later} style={styles.flex} />
+            <Button kind="primary" label={t("Unduh")} onPress={() => Linking.openURL(upd.url).catch(() => {})} style={styles.flex} />
+          </View>
         </Animated.View>
       </GestureDetector>
     </View>
@@ -98,24 +103,11 @@ export default function UpdateBanner() {
 }
 
 const styles = StyleSheet.create({
-  wrap: { position: "absolute", left: 12, right: 12, zIndex: 50, elevation: 50 },
-  card: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: COLORS.card,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    borderRadius: 14,
-    paddingVertical: 10,
-    paddingLeft: 14,
-    paddingRight: 10,
-  },
-  texts: { flex: 1, gap: 2 },
-  title: { color: COLORS.text, fontWeight: "700", fontSize: 14 },
-  sub: { color: COLORS.muted, fontSize: 12 },
-  later: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10 },
-  laterText: { color: COLORS.muted, fontWeight: "700", fontSize: 13 },
-  get: { backgroundColor: COLORS.fill, paddingVertical: 8, paddingHorizontal: 14, borderRadius: 10 },
-  getText: { color: COLORS.onFill, fontWeight: "800", fontSize: 13 },
+  wrap: { position: "absolute", left: 12, right: 12, zIndex: 50, elevation: 50, alignItems: "center" },
+  card: { width: "100%", maxWidth: 420, gap: 12, backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.hi, borderRadius: 16, padding: 12 },
+  texts: { gap: 2, paddingHorizontal: 4 },
+  title: { color: COLORS.text, fontWeight: "600", fontSize: 16 },
+  sub: { color: COLORS.muted, fontSize: 14, lineHeight: 20 },
+  btns: { flexDirection: "row", gap: 8 },
+  flex: { flex: 1 },
 });

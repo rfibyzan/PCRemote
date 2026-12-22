@@ -71,3 +71,18 @@ t("announce lists every tunnel, old agents one", () => {
   assert.deepEqual(announceTunnels(null), []);
 });
 console.log(`reconnectmath: ${n} tests ok`);
+
+// ---- tabsStay: do the tabs stay on screen while the link is down? ----
+{
+  const { tabsStay } = await import("./reconnectmath.js");
+  const live = { connected: false, hasCode: true, wasConnected: true };
+  assert.equal(tabsStay({ ...live, connected: true, status: "connected" }), true);
+  for (const status of ["connected", "connecting", "reconnecting", "unreachable"]) {
+    assert.equal(tabsStay({ ...live, status }), true, `${status}: retrying by itself, tabs stay`);
+  }
+  for (const status of ["kicked", "blocked", "rejected", "stopped", "idle"]) {
+    assert.equal(tabsStay({ ...live, status }), false, `${status}: the user has to act`);
+  }
+  assert.equal(tabsStay({ ...live, status: "reconnecting", hasCode: false }), false, "logged out");
+  assert.equal(tabsStay({ ...live, status: "connecting", wasConnected: false }), false, "app start goes through Connect");
+}

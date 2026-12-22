@@ -34,6 +34,26 @@ export function shouldRediscover({ tries, reason, hasCode }) {
 /** How often a tunnel session looks for the PC on the home Wi-Fi. */
 export const LAN_WATCH_MS = 30000;
 
+/** Back in the app: how long the PC gets to answer one ping before the
+ * socket counts as dead (Android gives no close event for a socket that
+ * died while the app was away). A tunnel on mobile data wakes up slower. */
+export function probeTimeoutFor(link) {
+  return link === "remote" || link === "tailscale" ? 5000 : 2500;
+}
+
+/** States in which the app is getting the link back by itself. "connected"
+ * is the moment between the socket closing and the retry being announced. */
+const RETRYING = new Set(["connected", "connecting", "reconnecting", "unreachable"]);
+
+/** Do the tabs stay on screen? A dropped link must not tear them down: the
+ * chosen tab, the viewer and half-typed text would be lost on every short
+ * drop. Only a stop that needs the user (kicked, wrong code, logged out)
+ * goes back to the Connect screen. */
+export function tabsStay({ connected, status, hasCode, wasConnected }) {
+  if (connected) return true;
+  return Boolean(wasConnected && hasCode && RETRYING.has(status));
+}
+
 const PRIVATE_V4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
 /** Tailscale hands out addresses in 100.64.0.0/10. */
 const TAILSCALE_V4 = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;

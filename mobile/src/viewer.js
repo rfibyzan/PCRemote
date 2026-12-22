@@ -16,7 +16,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AppState, Image, Keyboard, Pressable, StyleSheet, Vibration, View } from "react-native";
-import Text from "./AppText";
+import Text, { CAP } from "./AppText";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Reanimated, {
@@ -28,8 +28,6 @@ import Reanimated, {
   withDecay,
   withTiming,
   FadeIn,
-  FadeInDown,
-  FadeInUp,
   FadeOut,
   LayoutAnimationConfig,
 } from "react-native-reanimated";
@@ -37,21 +35,26 @@ import { useFocusEffect } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { StatusBar } from "expo-status-bar";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
-import { COLORS, MonitorChips, ScreenView, getLastFullFrame } from "./components";
+import { COLORS, ScreenView, getLastFullFrame } from "./components";
 import { applyOrientation } from "./orientation";
-import { MotionView, PressScale, useLatched } from "./motion";
+import { useT } from "./i18n";
+import { MOTION, MotionView, PressScale, useLatched } from "./motion";
 import VideoLayer from "./videoview";
-import { VideoToggle, isVideoActive } from "./video";
-import { ConnDot, LagBanner, StreamControls, StreamHealth, StreamStats, getSel, setSel, useMonitorSource, useSel } from "./controls";
+import { isVideoActive } from "./video";
+import { LagBanner, getSel, setSel, useMonitorSource, useSel } from "./controls";
 import { trackFrameBytes } from "./cursor";
-import { EdgeRail, ScrollSettings, sendSwipeScroll } from "./scrollbar";
+import { EdgeRail, sendSwipeScroll } from "./scrollbar";
 import { msg } from "./protocol";
 import { pointerIcon } from "./pointer";
-import { addListener, getStatus, send } from "./connection";
-import { setAudioOn, useAudio } from "./audio";
+import { addListener, getStatus, send, useConnectionStatus } from "./connection";
+import StreamSheet from "./StreamSheet";
+import ViewerHeader from "./viewerheader";
+import ViewerHandle, { FoldArea, useFold } from "./viewerhandle";
+import { MOUSE_BTNS, Menu, Toolbar } from "./viewertools";
+import { useControlHeight } from "./uselayout";
 import { WindowBar, useWindowStream } from "./windowstream";
 import WindowThumbBar from "./winbar";
-import { CONTROL_H, CONTROL_GAP, CONTROL_PAD, TOOLBAR_H } from "./tablayout";
+import { CONTROL_TOP, GAP, SIDE, foldHeight, padRows } from "./tablayout";
 import { useSlot } from "./viewerslot";
 import { useClipSync } from "./clipsync";
 import { pickAndSend } from "./filexfer";
@@ -86,10 +89,11 @@ import { flingStep } from "./scrollmath";
 
 const RING = 22;
 // Edge arrow toward an off-view cursor while zoomed (tap = centre on it).
+const EDGE = 12; // controls over the stream keep this distance from its edges
 const HINT = 32;
 const HINT_INSET = HINT / 2 + 6;
+const RAIL_ROOM = 32; // right margin that keeps messages clear of the scroll rail
 const MINI_DOT = 8;
-const PAD_BTN_H = 48; // PAD Kiri / tengah / Kanan row (tablayout.test: rowHeight(1, [48]))
 const ZOOM_MS = 220;
 // While moving we ask for a roomy region so small pans need no new crop;
 // once the camera rests we ask for a tight one so the view is sharp.
@@ -125,13 +129,6 @@ const EDGE_SPEED = 9;
 function clamp01(v) {
   return Math.max(0, Math.min(1, Number(v) || 0));
 }
-
-// Klik mode: the mouse button a tap clicks (chosen in the Klik toolbar popover).
-const MOUSE_BTNS = [
-  { id: "left", label: "Kiri" },
-  { id: "right", label: "Kanan" },
-  { id: "middle", label: "Tengah" },
-];
 
 // Socket-global last-sent crop (shared by all panels + GAME Fit/restore).
 // The agent keeps ONE crop per socket, so duplicates across panels would
@@ -177,74 +174,6 @@ export function Block({ children, ...props }) {
   );
 }
 
-// Toolbar under the viewer (v2): a few equal-width icon + label buttons,
-// no sideways scroll. Rarely used tools (Mode, Bar, Bidik, Lipat) live in
-// the "Lainnya" popover (MoreMenu) so every label can be a plain word.
-// One target = one action: no button inside a button, no long-press extras.
-// An item with `segment` renders as a two-slot segmented control.
-function Toolbar({ items }) {
-  return (
-    <Reanimated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(120)} style={styles.toolbar}>
-      {items.filter(Boolean).map((it) =>
-        it.segment ? (
-          <View key={it.id} style={styles.tbSeg} accessibilityRole="radiogroup">
-            {it.segment.map((sg) => (
-              <PressScale
-                key={sg.id}
-                onPress={sg.onPress}
-                accessibilityLabel={sg.label}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: sg.on }}
-                accessibilityHint={sg.hint}
-                style={({ pressed }) => [styles.tbSegBtn, sg.flex && { flex: sg.flex }, sg.on && styles.tbSegOn, pressed && styles.tbBtnPressed]}
-              >
-                <MaterialCommunityIcons name={sg.icon} size={18} color={sg.on ? COLORS.text : COLORS.muted} />
-                <View style={styles.tbSegLine}>
-                  <Text style={[styles.tbLabel, styles.tbSegText, sg.on && styles.tbSegLabelOn]} numberOfLines={1}>{sg.label}</Text>
-                  {sg.chevron && <MaterialCommunityIcons name="chevron-down" size={12} color={sg.on ? COLORS.text : COLORS.muted} style={styles.tbSegChevron} />}
-                </View>
-              </PressScale>
-            ))}
-          </View>
-        ) : (
-          <PressScale
-            key={it.id}
-            onPress={it.onPress}
-            accessibilityLabel={it.label}
-            style={({ pressed }) => [styles.tbBtn, it.on && styles.tbBtnOn, pressed && styles.tbBtnPressed]}
-          >
-            <MaterialCommunityIcons name={it.icon} size={18} color={COLORS.text} />
-            <Text style={[styles.tbLabel, it.on && styles.tbLabelOn]} numberOfLines={1}>{it.label}</Text>
-          </PressScale>
-        ),
-      )}
-    </Reanimated.View>
-  );
-}
-
-// "Lainnya" popover: one row per tool, icon + label + on/off state.
-function MoreMenu({ items, onClose }) {
-  return (
-    <View style={styles.moreBox}>
-      {items.filter(Boolean).map((it) => (
-        <Pressable
-          key={it.id}
-          onPress={() => {
-            it.onPress();
-            onClose();
-          }}
-          style={({ pressed }) => [styles.moreItem, it.on && styles.moreItemOn, pressed && styles.tbBtnPressed]}
-          accessibilityLabel={it.label}
-        >
-          <MaterialCommunityIcons name={it.icon} size={18} color={COLORS.text} />
-          <Text style={[styles.moreText, it.on && styles.tbLabelOn]}>{it.label}</Text>
-          {!!it.note && <Text style={styles.moreNote}>{it.note}</Text>}
-        </Pressable>
-      ))}
-    </View>
-  );
-}
-
 // Gesture hints are for learning: each one shows a few times, then never
 // again (count kept on the phone).
 const STORE_HINTS = "pcremote.hints";
@@ -265,7 +194,7 @@ function takeHint() {
   return true;
 }
 
-// The pad's 3-line gesture hint: shown until PAD_HINT_SHOWS pad gestures
+// The pad's gesture hint: shown until PAD_HINT_SHOWS pad gestures
 // have finished (count kept on the phone).
 const STORE_PAD_HINT = "pcremote.padhint";
 const PAD_HINT_SHOWS = 10;
@@ -278,12 +207,12 @@ const padHintLoad = SecureStore.getItemAsync(STORE_PAD_HINT)
   .catch(() => {
     padHintCount.loaded = true;
   });
-const PAD_HINT = "1 jari = gerak · 2 jari = scroll · cubit = zoom\nTap = klik · tap 2 jari = klik kanan · 3 jari = pindah app\nTahan Klik kiri sambil geser = seret";
+const DETAIL_LATE_MS = 500; // a sharper picture that takes longer than this is announced
 const HOLD_SHOW_MS = 250; // a Klik button held this long shows "Ditahan"
 const PAD_LABEL_HIDE_MS = 600;
 // An agent from before pinch zoom ignores "zoom" messages (they are still
 // sent, harmless): the pinch label says the PC needs updating instead.
-const PAD_ZOOM_OLD_AGENT = "Perlu agent PC baru";
+const PAD_ZOOM_OLD_AGENT = "PC Remote di PC perlu diperbarui";
 function agentZooms() {
   const features = getStatus().hello?.features;
   return Array.isArray(features) && features.includes("zoom");
@@ -292,13 +221,6 @@ const A11Y_ACTIVATE = [{ name: "activate" }];
 // The gesture guide opens by itself the first time the pad is shown: checked
 // once per app run.
 let guideChecked = false;
-
-function monitorLabel(current) {
-  if (String(current) === "all") return "Semua";
-  if (String(current) === "cam") return "Kamera";
-  const n = Number(current);
-  return Number.isFinite(n) ? `Layar ${n + 1}` : "Layar";
-}
 
 // Everything the viewer renders from the shared selection. Not crop (read on
 // demand through cropRef) nor source (useMonitorSource): a crop update while
@@ -309,13 +231,15 @@ export default function ViewerPanel({ active = "" }) {
   // One viewer for PAD / TYPE / WIN (lives in the tabs layout): the active
   // tab's slot supplies what differs per tab.
   const slot = useSlot(active) || {};
-  const { title = "", touchpad = false, actions = false, onTap = null, controls: children = null, overlay = null } = slot;
-  // Layout C: header row + viewer (flex: 1) + fixed CONTROL_H area. The
-  // control area is identical on PAD / TYPE / WIN, so the viewer is too.
+  const { touchpad = false, actions = false, onTap = null, controls: children = null, overlay = null } = slot;
+  const t = useT();
+  // Header, viewer (flex: 1), handle, toolbar and control area: identical on
+  // PAD / TYPE / WIN (tablayout.js), so the viewer never moves on a tab switch.
+  const controlH = useControlHeight();
   // Shared across PAD/TYPE/WIN tabs: mode, source, click button and crop.
   const shared = useSel(VIEWER_SEL_KEYS);
-  const snd = useAudio();
-  // Lipat: hide the tab's control area so the stream gets that height too.
+  const { connected } = useConnectionStatus();
+  // Folded (viewer handle): the control area gives its height to the stream.
   const fold = !!shared.fold;
   // TYPE live typing: the phone keyboard is up, so toolbar + control area
   // step aside and the stream keeps all the height above the keyboard.
@@ -337,7 +261,7 @@ export default function ViewerPanel({ active = "" }) {
   const caretHRef = useRef(null); // caret height the zoom was computed for
   const caretZoomRef = useRef(null);
   const caretActiveRef = useRef(false); // keyboard settled, camera saved
-  const [caretLabel, setCaretLabel] = useState("manual");
+  const [caretLabel, setCaretLabel] = useState("Digeser manual");
   // Edge-to-edge Android does not resize the window for the soft keyboard: it
   // draws over the lower part of the stream, and the camera cannot pan past
   // the monitor edge, so a field just above the PC taskbar stayed hidden.
@@ -423,9 +347,8 @@ export default function ViewerPanel({ active = "" }) {
   // Reticle: precise aim mode. Fullscreen: viewer only, landscape.
   const [reticle, setReticle] = useState(false);
   const [full, setFull] = useState(false);
-  // v2 chrome: monitor picker / Lainnya popovers, zoom slider shown on demand
+  // Lainnya and mouse button menus, zoom slider shown on demand
   // (Zoom button or while zoomed).
-  const [monOpen, setMonOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   useEffect(() => {
@@ -459,6 +382,15 @@ export default function ViewerPanel({ active = "" }) {
   }, [zoomOpen, sliderHot]);
   // Newest frame matches the region asked for (sharp) or not yet (loading).
   const [sharp, setSharp] = useState(true);
+  const [detailLate, setDetailLate] = useState(false);
+  useEffect(() => {
+    if (sharp) {
+      setDetailLate(false);
+      return undefined;
+    }
+    const id = setTimeout(() => setDetailLate(true), DETAIL_LATE_MS);
+    return () => clearTimeout(id);
+  }, [sharp]);
   const sharpRef = useRef(true);
   const edgeTimer = useRef(null);
   const miniRef = useRef({ w: 0, h: 0 });
@@ -605,7 +537,7 @@ export default function ViewerPanel({ active = "" }) {
     vTouch.current = null;
     stopEdgePan();
     setFull(false);
-    setStreamOpen(false);
+    setSheetOpen(false);
     cancelPad();
     // the helpers only touch refs and module state
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -635,6 +567,9 @@ export default function ViewerPanel({ active = "" }) {
       } else if (event.t === "hello") {
         cancelPad();
         vTouch.current = null;
+        // A fresh socket streams the whole monitor; ask for our region again.
+        if (!getSel().gameLock && lastSentCrop) send(msg.crop(lastSentCrop.x, lastSentCrop.y, lastSentCrop.w, lastSentCrop.h));
+        lastFrameAt.current = Date.now();
         const held = heldAtDrop.current;
         heldAtDrop.current = null;
         if (held) {
@@ -643,6 +578,8 @@ export default function ViewerPanel({ active = "" }) {
           if (held.alt) sent = send(msg.combo(["alt", "shift"], false, true)) && sent;
           if (!sent) heldAtDrop.current = held; // still offline: try again on the next hello
         }
+      } else if (event.t === "away" && !event.on) {
+        lastFrameAt.current = Date.now(); // paused on purpose, not stalled
       }
     });
     // cancelPad only touches refs and state setters
@@ -1316,7 +1253,7 @@ export default function ViewerPanel({ active = "" }) {
   }
 
   function syncCaretLabel() {
-    const next = caretFollowRef.current && caretLastRef.current ? "ikut caret" : "manual";
+    const next = caretFollowRef.current && caretLastRef.current ? "Mengikuti kursor teks" : "Digeser manual";
     setCaretLabel((l) => (l === next ? l : next));
   }
 
@@ -1708,31 +1645,28 @@ export default function ViewerPanel({ active = "" }) {
 
   /** A Klik button: a plain View driven by the control-area touch router
    * (onCtlTouch*). TalkBack/VoiceOver "activate" sends a full click. */
-  function klikBtn(btn, a11y, label) {
+  function klikBtn(btn, name, corner, icon) {
     const held = heldBtn === btn;
-    const pressed = pressedBtn === btn;
     return (
       <View
         ref={padElRef[btn]}
         collapsable={false}
         onLayout={measurePadRects}
-        style={[styles.btn, btn === "middle" && styles.btnMid, pressed && styles.btnPressed, held && styles.btnHeld]}
+        style={[styles.btn, corner, btn === "middle" && styles.btnMid, pressedBtn === btn && styles.btnPressed, held && styles.btnHeld]}
         accessible
         accessibilityRole="button"
-        accessibilityLabel={a11y}
+        accessibilityLabel={name}
         accessibilityActions={A11Y_ACTIVATE}
         onAccessibilityAction={(e) => {
           if (e.nativeEvent.actionName === "activate") send(msg.click(btn, true, true));
         }}
       >
-        {held ? (
-          <Text style={[label ? styles.btnText : styles.btnTextMid, styles.btnTextHeld]} numberOfLines={1}>
-            Ditahan
-          </Text>
-        ) : label ? (
-          <Text style={styles.btnText}>{label}</Text>
+        {icon ? (
+          <MaterialCommunityIcons name={icon} size={20} color={held ? COLORS.onFill : COLORS.text} />
         ) : (
-          <MaterialCommunityIcons name="mouse" size={20} color={COLORS.muted} />
+          <Text cap={CAP.control} style={[styles.btnText, held && styles.btnTextHeld]} numberOfLines={1}>
+            {held ? t("Ditahan") : name}
+          </Text>
         )}
       </View>
     );
@@ -1942,28 +1876,15 @@ export default function ViewerPanel({ active = "" }) {
   const stableOnPacket = useCallback((p) => streamCbs.current.onVideoPacket(p), []);
   const stableOnActive = useCallback((on) => streamCbs.current.onVideoActive(on), []);
 
-  // Stream settings popover (preset / Q / fps): opened from the gear or the
-  // fps pill, closes on outside tap or after a few idle seconds.
-  const [streamOpen, setStreamOpen] = useState(false);
-  const streamTimer = useRef(null);
-  const armStreamTimer = useCallback(() => {
-    if (streamTimer.current) clearTimeout(streamTimer.current);
-    streamTimer.current = setTimeout(() => setStreamOpen(false), 6000);
-  }, []);
-  useEffect(() => {
-    if (streamOpen) armStreamTimer();
-    else if (streamTimer.current) clearTimeout(streamTimer.current);
-    return () => streamTimer.current && clearTimeout(streamTimer.current);
-  }, [streamOpen, armStreamTimer]);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   // Gesture hint: shown as a small overlay for a few seconds after the mode
   // or click button changes, instead of a text line that pushed the viewer.
-  const btnName = clickBtn === "right" ? "klik kanan" : clickBtn === "middle" ? "klik tengah" : "klik";
   const hintText = reticle
-    ? "Geser = gerakkan + (sampai ujung layar) · tap = " + btnName + " · 2 jari = zoom"
+    ? t("Geser untuk memindahkan bidikan, ketuk untuk klik")
     : looking
-      ? "Look: geser = lihat · 2 jari = zoom · tap 2x = zoom · Click untuk klik"
-      : "Click: 1 jari = " + btnName + " / drag · 2 jari = geser / zoom";
+      ? t("Geser untuk melihat, cubit untuk zoom")
+      : t("Ketuk untuk klik, geser untuk menyeret");
   const [hintOn, setHintOn] = useState(false);
   // Brief chip when the clipboard just synced (clipsync.js).
   const clipNotice = useClipSync().notice;
@@ -1987,10 +1908,8 @@ export default function ViewerPanel({ active = "" }) {
   const zoomed = effZoom > 1.02;
   const camTools = current !== "cam";
   const rulerOn = camTools && (zoomOpen || sliderHot);
-  // Zoomed with the ruler folded: a small pill on the bottom side away from
-  // what is being looked at (looking at the right half -> pill on the left).
+  // Zoomed with the ruler folded: the level stays readable on a small pill.
   const pillOn = camTools && zoomed && !rulerOn;
-  const pillLeft = vis.x + vis.w / 2 > 0.5;
   // Jendela opens in the control area under the viewer, not over the stream.
   const thumbsOn = thumbs && current !== "cam";
   const winStream = useWindowStream({
@@ -2011,8 +1930,19 @@ export default function ViewerPanel({ active = "" }) {
   const miniAspect = monitorAspect() || 16 / 9;
   const MINI_W = full ? 120 : 104;
   const miniH = Math.round(Math.max(36, Math.min(90, MINI_W / miniAspect)));
-  // Top-left banners (window bar, slow link) start right of the minimap.
-  const topLeft = 8 + (camTools && zoomed ? MINI_W + 6 : 0);
+  // Messages and tools in the top-left corner start right of the minimap.
+  const topLeft = EDGE + (camTools && zoomed ? MINI_W + 8 : 0);
+  const controlsOpen = !fold || thumbsOn;
+  const foldH = foldHeight(controlH);
+  const foldAnim = useFold({ open: controlsOpen, height: foldH, onSettled: () => setTimeout(measurePadRects, 60) });
+  function setControlsOpen(open) {
+    setMoreOpen(false);
+    setClickMenuOpen(false);
+    setSel(open ? { fold: false } : { fold: true, thumbs: false });
+  }
+  const rows = padRows(controlH);
+  const heldName = heldBtn ? t(MOUSE_BTNS.find((b) => b.id === heldBtn).label) : "";
+  const heldLatched = useLatched(heldName || null);
   const thumb = zoomed ? getLastFullFrame(current) : null;
 
   return (
@@ -2022,36 +1952,9 @@ export default function ViewerPanel({ active = "" }) {
     <View style={styles.root}>
       {full && <StatusBar hidden />}
       {!full && !typing && (
-      <Reanimated.View entering={FadeInUp.duration(180)} exiting={FadeOut.duration(120)} style={styles.topRow}>
-        {!!title && <Text style={styles.title}>{title}</Text>}
-        <ConnDot />
-        <View style={styles.topScroll}>
-          <Pressable
-            onPress={() => {
-              setMoreOpen(false);
-              setClickMenuOpen(false);
-              setMonOpen((v) => !v);
-            }}
-            hitSlop={6}
-            style={[styles.monPick, monOpen && styles.subTabActive]}
-            accessibilityLabel="Pilih layar"
-          >
-            <MaterialCommunityIcons name={String(current) === "cam" ? "camera-outline" : "monitor"} size={15} color={COLORS.text} />
-            <Text style={styles.monPickText} numberOfLines={1}>{monitorLabel(current)}</Text>
-            <MaterialCommunityIcons name={monOpen ? "chevron-up" : "chevron-down"} size={16} color={COLORS.muted} />
-          </Pressable>
-        </View>
-        <Pressable
-          onPress={() => setStreamOpen((v) => !v)}
-          style={[styles.gear, streamOpen && styles.subTabActive]}
-          hitSlop={6}
-          accessibilityLabel="Pengaturan stream"
-        >
-          <Text style={[styles.gearText, streamOpen && styles.subTextActive]}>⚙</Text>
-        </Pressable>
-      </Reanimated.View>
+        <ViewerHeader onOpen={() => setSheetOpen(true)} monitors={monitors} current={current} onPick={pickMonitorChip} />
       )}
-      <View style={[styles.viewerBox, full && styles.viewerBoxFull, typing && kbPad > 0 && { minHeight: 0, marginBottom: 6 + kbPad }]}>
+      <View style={[styles.viewerBox, typing && kbPad > 0 && { minHeight: 0, marginBottom: kbPad }]}>
         <GestureDetector gesture={lookGesture}>
         <View
           ref={wrapRef}
@@ -2076,7 +1979,8 @@ export default function ViewerPanel({ active = "" }) {
             } else if (!prev.w) {
               adoptSharedCam();
             }
-            bumpTick(true);
+            // Throttled: the handle resizes the view on every frame.
+            bumpTick(false);
           }}
           onTouchStart={onViewerTouchStart}
           onTouchMove={onViewerTouchMove}
@@ -2104,17 +2008,16 @@ export default function ViewerPanel({ active = "" }) {
           {pillOn && (
             <PressScale
               onPress={() => setZoomOpen(true)}
-              style={[styles.zoomPill, pillLeft ? { left: 10 } : { right: 34 }]}
-              accessibilityLabel={`Zoom ${effZoom.toFixed(1)}x, ketuk untuk mengatur`}
+              style={styles.zoomPill}
+              accessibilityLabel={t("Zoom {n} kali, ketuk untuk mengatur", { n: effZoom.toFixed(1) })}
             >
-              <MaterialCommunityIcons name="magnify" size={15} color={COLORS.text} />
-              <Text style={styles.zoomPillText}>{effZoom.toFixed(1)}x</Text>
+              <Text cap={CAP.dense} style={styles.zoomPillText}>{effZoom.toFixed(1)}x</Text>
             </PressScale>
           )}
           {rulerOn && (
             <View style={[styles.rulerWrap]} pointerEvents="box-none">
               <View style={styles.rulerValue} pointerEvents="none">
-                <Text style={styles.rulerValueText}>{effZoom.toFixed(1)}x</Text>
+                <Text cap={CAP.dense} style={styles.rulerValueText}>{effZoom.toFixed(1)}x</Text>
               </View>
               <Block
                 style={styles.ruler}
@@ -2122,14 +2025,14 @@ export default function ViewerPanel({ active = "" }) {
                 onTouchMove={onSliderMove}
                 onTouchEnd={onSliderEnd}
                 onTouchCancel={onSliderEnd}
-                accessibilityLabel={`Zoom ${effZoom.toFixed(1)}x, geser untuk mengubah`}
+                accessibilityLabel={t("Zoom {n} kali, geser untuk mengubah", { n: effZoom.toFixed(1) })}
               >
                 <Reanimated.View pointerEvents="none" style={[styles.tape, tapeStyle]}>
                   {RULER_TICKS.map((i) => (
                     <View key={i} style={[styles.rTick, i % RULER_PER_UNIT === 0 && styles.rTickBig, { left: i * RULER_STEP }]} />
                   ))}
                   {ZOOM_TICKS.map((z) => (
-                    <Text key={z} style={[styles.rLabel, { left: Math.log2(z) * RULER_UNIT - 12 }]}>
+                    <Text key={z} cap={1} style={[styles.rLabel, { left: Math.log2(z) * RULER_UNIT - 12 }]}>
                       {z}x
                     </Text>
                   ))}
@@ -2143,7 +2046,7 @@ export default function ViewerPanel({ active = "" }) {
               the toolbar's Klik ▾ menu; Jendela opens in the control area. */}
           {camTools && zoomed && (
                   <Block
-                    style={[styles.minimap, styles.miniCorner, { width: MINI_W, height: miniH }]}
+                    style={[styles.minimap, { width: MINI_W, height: miniH }]}
                     onLayout={(e) => {
                       miniRef.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
                       miniWS.value = Math.max(0, e.nativeEvent.layout.width - 2);
@@ -2174,7 +2077,7 @@ export default function ViewerPanel({ active = "" }) {
           {camTools && zoomed && cursorAway && (
             <Reanimated.View style={[styles.hintWrap, hintStyle]} pointerEvents="box-none">
               <Block>
-                <Pressable onPress={goToCursor} style={styles.hintBtn} hitSlop={8} accessibilityLabel="Ke kursor PC">
+                <Pressable onPress={goToCursor} style={styles.hintBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel={t("Ke kursor PC")}>
                   <Reanimated.View style={hintArrowStyle}>
                     <MaterialCommunityIcons name="arrow-right" size={18} color={COLORS.text} />
                   </Reanimated.View>
@@ -2183,11 +2086,11 @@ export default function ViewerPanel({ active = "" }) {
             </Reanimated.View>
           )}
           {camTools && reticle && (
-            <View style={[styles.lookBar, { bottom: rulerOn ? RULER_SPACE : pillOn ? 48 : 0 }]} pointerEvents="box-none">
+            <View style={[styles.lookBar, { bottom: rulerOn ? RULER_SPACE : 0 }]} pointerEvents="box-none">
               <Block style={styles.aimWrap}>
-                <Pressable onPress={() => clickAtReticle()} style={styles.aimBtn} hitSlop={4}>
-                  <Text style={styles.aimText}>Klik</Text>
-                </Pressable>
+                <PressScale onPress={() => clickAtReticle()} style={styles.aimBtn}>
+                  <Text cap={CAP.control} style={styles.aimText}>{t("Klik")}</Text>
+                </PressScale>
               </Block>
             </View>
           )}
@@ -2200,62 +2103,65 @@ export default function ViewerPanel({ active = "" }) {
               <View style={styles.retDot} />
             </Reanimated.View>
           )}
-          {(full || (camTools && zoomed)) && (
-            <Block style={[styles.toolRow, camTools && zoomed && { top: 12 + miniH }]}>
-              {full && (
-                <Pressable onPress={toggleFull} style={[styles.toolBtn, styles.toolBtnOn]} hitSlop={4} accessibilityLabel="Keluar layar penuh">
-                  <Text style={[styles.toolText, styles.toolTextOn]}>✕</Text>
-                </Pressable>
-              )}
-              {camTools && zoomed && (
-                <View style={styles.sharpPill} pointerEvents="none">
-                  <View style={[styles.sharpDot, { backgroundColor: sharp ? COLORS.ok : COLORS.warn }]} />
-                  <Text style={styles.sharpText}>{sharp ? "tajam" : "memuat"}</Text>
-                </View>
-              )}
+          {!connected && <Reanimated.View entering={FadeIn.duration(MOTION.moveMs)} exiting={FadeOut.duration(MOTION.closeMs)} style={styles.offline} pointerEvents="none" />}
+          {full && (
+            <Block style={[styles.fullTools, { left: topLeft }]}>
+              <PressScale onPress={toggleFull} style={styles.fullBtn} accessibilityLabel={t("Keluar dari layar penuh")}>
+                <MaterialCommunityIcons name="fullscreen-exit" size={24} color={COLORS.text} />
+              </PressScale>
+              <PressScale onPress={() => setSheetOpen(true)} style={styles.fullBtn} accessibilityLabel={t("Koneksi dan pengaturan stream")}>
+                <MaterialCommunityIcons name="cog-outline" size={24} color={COLORS.text} />
+              </PressScale>
             </Block>
           )}
-        <View style={[styles.overlayTop]} pointerEvents="none">
-          {hintOn && !streamOpen && (
-            <Reanimated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={styles.hintPill}>
-              <Text style={styles.hint}>{hintText}</Text>
+        <View style={[styles.overlayTop, { left: topLeft }, full && styles.belowFullTools]} pointerEvents="none" accessibilityLiveRegion="polite">
+          {hintOn && !sheetOpen && (
+            <Reanimated.View entering={FadeIn.duration(MOTION.moveMs)} exiting={FadeOut.duration(MOTION.closeMs)} style={styles.chip}>
+              <Text cap={CAP.control} style={styles.chipText}>{hintText}</Text>
             </Reanimated.View>
           )}
           {!!clipNotice && (
-            <Reanimated.View entering={FadeInDown.duration(160)} exiting={FadeOut.duration(200)} style={styles.clipChip}>
-              <MaterialCommunityIcons name="clipboard-text-outline" size={13} color={COLORS.text} />
-              <Text style={styles.clipChipText}>{clipNotice.dir === "in" ? "Clipboard PC → HP" : "Clipboard HP → PC"}</Text>
+            <Reanimated.View entering={FadeIn.duration(MOTION.moveMs)} exiting={FadeOut.duration(MOTION.closeMs)} style={styles.chip}>
+              <MaterialCommunityIcons name="clipboard-check-outline" size={16} color={COLORS.text} />
+              <Text cap={CAP.control} style={styles.chipText}>{clipNotice.dir === "in" ? t("Salinan dari PC masuk ke HP") : t("Salinan dari HP masuk ke PC")}</Text>
             </Reanimated.View>
           )}
-          {stalled && (
-            <Reanimated.View entering={FadeInDown.duration(200)} exiting={FadeOut.duration(150)} style={styles.stalled}>
-              <Text style={styles.stalledText}>Stream terhenti — mencoba lagi otomatis…</Text>
+          {stalled && connected && (
+            <Reanimated.View entering={FadeIn.duration(MOTION.moveMs)} exiting={FadeOut.duration(MOTION.closeMs)} style={styles.chip}>
+              <MaterialCommunityIcons name="alert-outline" size={16} color={COLORS.warn} />
+              <Text cap={CAP.control} style={styles.chipText}>{t("Gambar berhenti. Mencoba lagi")}</Text>
             </Reanimated.View>
           )}
-          {typing && caretPref.follow && current !== "cam" && (
-            <View style={styles.caretBadge} pointerEvents="none">
-              <Text style={styles.caretBadgeText}>{caretLabel}</Text>
-            </View>
+          {camTools && zoomed && detailLate && !stalled && connected && (
+            <Reanimated.View entering={FadeIn.duration(MOTION.moveMs)} exiting={FadeOut.duration(MOTION.closeMs)} style={styles.chip}>
+              <Text cap={CAP.control} style={styles.chipText}>{t("Memuat detail")}</Text>
+            </Reanimated.View>
           )}
           {tapBlocked && !stalled && (
-            <View style={styles.blocked}>
-              <Text style={styles.blockedText}>Menunggu info layar, coba lagi sebentar…</Text>
+            <View style={styles.chip}>
+              <Text cap={CAP.control} style={styles.chipText}>{t("Menunggu info layar, coba lagi sebentar")}</Text>
             </View>
           )}
-          {!!(current === "cam" && camError) && (
-            <View style={styles.stalled}>
-              <Text style={styles.stalledText}>{camError}</Text>
+          {camError && (
+            <View style={styles.chip}>
+              <MaterialCommunityIcons name="alert-outline" size={16} color={COLORS.warn} />
+              <Text cap={CAP.control} style={styles.chipText}>{t("Kamera PC tidak bisa dipakai")}</Text>
             </View>
           )}
         </View>
+        {typing && caretPref.follow && current !== "cam" && (
+          <View style={[styles.chip, styles.caretBadge]} pointerEvents="none">
+            <Text cap={CAP.control} style={styles.chipText}>{t(caretLabel)}</Text>
+          </View>
+        )}
         {!!ptr?.local && current !== "cam" && (
-          <View style={styles.localChip} pointerEvents="none">
-            <MaterialCommunityIcons name="mouse" size={13} color={COLORS.warn} />
-            <Text style={styles.localChipText}>Mouse PC sedang dipakai</Text>
+          <View style={[styles.chip, styles.localChip]} pointerEvents="none">
+            <MaterialCommunityIcons name="mouse" size={16} color={COLORS.warn} />
+            <Text cap={CAP.control} style={styles.chipText}>{t("Mouse PC sedang dipakai")}</Text>
           </View>
         )}
         {!!win && current !== "cam" && (
-          <Block style={[styles.winWrap, { left: topLeft }]}>
+          <Block style={[styles.winWrap, { left: topLeft }, full && styles.belowFullTools]}>
             <WindowBar
               win={win}
               onRefit={() => {
@@ -2267,158 +2173,72 @@ export default function ViewerPanel({ active = "" }) {
             />
           </Block>
         )}
-        {!streamOpen && !full && current !== "cam" && (
+        {!sheetOpen && !full && current !== "cam" && (
           <Block style={[styles.lagWrap, !!win && styles.lagBelowWin, { left: topLeft }]} pointerEvents="box-none">
             <LagBanner />
           </Block>
         )}
-        {!streamOpen && (
-          <Block style={styles.fpsPill}>
-            <Pressable onPress={() => setStreamOpen(true)} hitSlop={6} style={styles.fpsStats} accessibilityLabel="Status stream, buka detail">
-              <StreamHealth />
-            </Pressable>
-            {/* PC sound (was "Suara" in the toolbar): only with an APK that has
-                the native player and an agent that streams it. Off = the PC
-                stops sending audio. */}
-            {snd.supported && snd.agent && (
-              <Pressable
-                onPress={() => setAudioOn(!snd.on)}
-                hitSlop={8}
-                style={styles.fpsSound}
-                accessibilityLabel={snd.on ? "Matikan suara PC" : "Nyalakan suara PC"}
-              >
-                <MaterialCommunityIcons
-                  name={snd.error ? "volume-alert" : snd.on ? "volume-high" : "volume-off"}
-                  size={14}
-                  color={snd.error ? COLORS.warn : snd.on ? COLORS.text : COLORS.muted}
-                />
-              </Pressable>
-            )}
-          </Block>
-        )}
-        {streamOpen && <Pressable style={StyleSheet.absoluteFill} onPress={() => setStreamOpen(false)} accessibilityLabel="Tutup pengaturan stream" />}
-        <MotionView visible={streamOpen} kind="pop" origin="top right" style={styles.streamPop}>
-          <Block onTouchStart={armStreamTimer}>
-            <View style={styles.popStats}>
-              <StreamStats />
-            </View>
-            <StreamControls compact />
-            <ScrollSettings />
-            <VideoToggle />
-          </Block>
-        </MotionView>
         {/* Scroll rail on the right edge: always there, no menu trip. */}
-        {current !== "cam" && <EdgeRail style={styles.railPos} />}
+        {current !== "cam" && <EdgeRail style={{ bottom: pillOn ? 56 : 8 }} />}
         {overlay}
         {!full && <TransferPanel style={styles.transferWrap} />}
-        {(monOpen || moreOpen || clickMenuOpen) && (
+        {(moreOpen || clickMenuOpen) && (
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={() => {
-              setMonOpen(false);
               setMoreOpen(false);
               setClickMenuOpen(false);
             }}
-            accessibilityLabel="Tutup menu"
+            accessibilityRole="button"
+            accessibilityLabel={t("Tutup menu")}
           />
         )}
-        <MotionView visible={monOpen && !typing} kind="pop" origin="top left" style={styles.monPop}>
-          <Block style={styles.monBox}>
-            <MonitorChips
-              monitors={monitors}
-              current={current}
-              onPick={(id) => {
-                pickMonitorChip(id);
-                setMonOpen(false);
-              }}
-            />
-          </Block>
-        </MotionView>
         <MotionView visible={moreOpen && !typing} kind="pop" origin="bottom right" style={styles.morePop}>
           <Block>
-            <MoreMenu
+            <Menu
               onClose={() => setMoreOpen(false)}
               items={[
                 {
                   id: "file",
                   icon: "file-upload-outline",
-                  label: "Kirim file ke PC",
-                  note: "ke Downloads",
+                  label: t("Kirim file ke PC"),
+                  note: t("Masuk ke folder Downloads"),
                   onPress: () => {
-                    pickAndSend().catch((err) => Alert.alert("Kirim file", String(err?.message || err)));
+                    pickAndSend().catch((err) => Alert.alert(t("Kirim file ke PC"), t(String(err?.message || err))));
                   },
                 },
-                camTools && { id: "full", icon: "fullscreen", label: "Layar penuh", onPress: toggleFull },
-                camTools && { id: "aim", icon: "crosshairs", label: "Bidik presisi", on: reticle, onPress: () => setReticle((v) => !v) },
-                touchpad && { id: "gestures", icon: "help-circle-outline", label: "Panduan gestur", onPress: () => setGuideOpen(true) },
-                { id: "fold", icon: fold ? "chevron-up" : "chevron-down", label: fold ? "Tampilkan kontrol" : "Lipat kontrol", on: fold, onPress: () => setSel({ fold: !fold }) },
+                camTools && { id: "aim", icon: "crosshairs", label: t("Bidik presisi"), on: reticle, onPress: () => setReticle((v) => !v) },
+                touchpad && { id: "gestures", icon: "gesture-tap", label: t("Panduan gestur"), onPress: () => setGuideOpen(true) },
               ]}
             />
           </Block>
         </MotionView>
         <MotionView visible={clickMenuOpen && !looking && !typing} kind="pop" origin="bottom left" style={styles.clickPop}>
-          <Block style={styles.moreBox}>
-            <Text style={styles.clickPopHead}>Tap di layar = klik …</Text>
-            {MOUSE_BTNS.map((b) => {
-              const on = clickBtn === b.id;
-              return (
-                <Pressable
-                  key={b.id}
-                  onPress={() => {
-                    setSel({ clickBtn: b.id });
-                    setClickMenuOpen(false);
-                  }}
-                  style={({ pressed }) => [styles.moreItem, on && styles.moreItemOn, pressed && styles.tbBtnPressed]}
-                  accessibilityLabel={`Tombol mouse ${b.label}`}
-                  accessibilityState={{ selected: on }}
-                >
-                  <MaterialCommunityIcons name="mouse" size={18} color={COLORS.text} />
-                  <Text style={[styles.moreText, on && styles.tbLabelOn]}>{b.label}</Text>
-                  {on && <MaterialCommunityIcons name="check" size={18} color={COLORS.text} />}
-                </Pressable>
-              );
-            })}
+          <Block>
+            <Menu
+              title={t("Ketuk di layar sama dengan")}
+              onClose={() => setClickMenuOpen(false)}
+              items={MOUSE_BTNS.map((b) => ({ id: b.id, icon: b.icon, label: t(b.label), on: clickBtn === b.id, onPress: () => setSel({ clickBtn: b.id }) }))}
+            />
           </Block>
         </MotionView>
         <GestureGuide visible={guideOpen} onClose={() => setGuideOpen(false)} />
       </View>
+      {!full && !typing && <ViewerHandle fold={foldAnim} open={controlsOpen} height={foldH} onChange={setControlsOpen} />}
       {!full && !typing && (
         <Toolbar
-          items={[
-            // Mode is a two-part segment: each half is its own target, so one
-            // tap always lands on the mode it shows (no ▾ inside a button).
-            {
-              id: "mode",
-              segment: [
-                {
-                  id: "look",
-                  icon: "eye-outline",
-                  label: "Lihat",
-                  on: looking,
-                  onPress: () => {
-                    setClickMenuOpen(false);
-                    setSel({ mode: "Look" });
-                  },
-                },
-                {
-                  id: "click",
-                  icon: "cursor-default-click-outline",
-                  label: looking ? "Klik" : `Klik · ${(MOUSE_BTNS.find((b) => b.id === clickBtn) || MOUSE_BTNS[0]).label}`,
-                  chevron: !looking,
-                  flex: 1.6,
-                  hint: looking ? undefined : "Pilih tombol mouse",
-                  on: !looking,
-                  onPress: () => {
-                    if (looking) {
-                      setSel({ mode: "Click" });
-                    } else {
-                      setMoreOpen(false);
-                      setClickMenuOpen((v) => !v);
-                    }
-                  },
-                },
-              ],
-            },
+          looking={looking}
+          clickBtn={clickBtn}
+          onLook={() => {
+            setClickMenuOpen(false);
+            setSel({ mode: "Look" });
+          }}
+          onClick={() => setSel({ mode: "Click" })}
+          onClickMenu={() => {
+            setMoreOpen(false);
+            setClickMenuOpen((v) => !v);
+          }}
+          tools={[
             // One Zoom / Pas layar toggle: at Fit it opens/closes the zoom
             // slider; once zoomed (or in single-window mode) it fits back.
             camTools &&
@@ -2426,7 +2246,7 @@ export default function ViewerPanel({ active = "" }) {
                 ? {
                     id: "zoom",
                     icon: "fit-to-screen-outline",
-                    label: "Pas layar",
+                    label: t("Pas"),
                     on: true,
                     onPress: () => {
                       setZoomOpen(false);
@@ -2434,22 +2254,17 @@ export default function ViewerPanel({ active = "" }) {
                       else resetCrop();
                     },
                   }
-                : {
-                    id: "zoom",
-                    icon: "magnify-plus-outline",
-                    label: "Zoom",
-                    on: zoomOpen,
-                    onPress: () => setZoomOpen((v) => !v),
-                  }),
-            camTools && { id: "win", icon: "application-outline", label: "Jendela", on: thumbs || !!win, onPress: () => setSel({ thumbs: !thumbs }) },
+                : { id: "zoom", icon: "magnify-plus-outline", label: t("Zoom"), on: zoomOpen, onPress: () => setZoomOpen((v) => !v) }),
+            camTools && { id: "win", icon: "application-outline", label: t("Jendela"), on: thumbs || !!win, onPress: () => setSel({ thumbs: !thumbs }) },
+            camTools && { id: "full", icon: "fullscreen", label: t("Penuh"), onPress: toggleFull },
             {
               id: "more",
               icon: "dots-horizontal",
-              label: "Lainnya",
+              label: t("Lainnya"),
+              menu: true,
               // Lit while a tool from the menu is active, so it is never "lost".
-              on: moreOpen || reticle || fold,
+              on: moreOpen || reticle,
               onPress: () => {
-                setMonOpen(false);
                 setClickMenuOpen(false);
                 setMoreOpen((v) => !v);
               },
@@ -2457,9 +2272,10 @@ export default function ViewerPanel({ active = "" }) {
           ]}
         />
       )}
-      {!full && !typing && (!fold || thumbsOn) && (
+      {!full && !typing && (
+      <FoldArea fold={foldAnim} open={controlsOpen} height={foldH}>
       <View
-        style={styles.controls}
+        style={[styles.controls, { height: controlH }]}
         onLayout={measurePadRects}
         onTouchStart={onCtlTouchStart}
         onTouchMove={onCtlTouchMove}
@@ -2469,7 +2285,6 @@ export default function ViewerPanel({ active = "" }) {
       {thumbsOn ? (
         // Jendela (B): the window list takes the control area, the stream stays clear.
         <WindowThumbBar
-          panel
           activeId={win?.id ?? null}
           onClose={() => setSel({ thumbs: false })}
           onFocus={(w) => {
@@ -2484,36 +2299,44 @@ export default function ViewerPanel({ active = "" }) {
         />
       ) : (
       <>
-      {actions && (
-        <View style={styles.btnRow}>
-          {klikBtn("left", "Klik kiri", "Kiri")}
-          {klikBtn("middle", "Klik tengah", null)}
-          {klikBtn("right", "Klik kanan", "Kanan")}
+      {touchpad && (
+        <View ref={padElRef.pad} collapsable={false} onLayout={measurePadRects} style={[styles.pad, { height: rows.surface }]}>
+          {heldName ? (
+            <View pointerEvents="none" style={styles.padTexts} accessibilityLiveRegion="polite">
+              <Text cap={CAP.control} style={styles.padText}>{t("Menyeret")}</Text>
+              <Text cap={CAP.control} style={styles.padSub}>{t("Lepas {button} untuk selesai", { button: heldLatched })}</Text>
+            </View>
+          ) : (
+            padHint && (
+              <View pointerEvents="none" style={styles.padTexts}>
+                <Text cap={CAP.control} style={styles.padText}>{t("Geser untuk menggerakkan kursor")}</Text>
+                <Text cap={CAP.control} style={styles.padSub}>{t("2 jari menggulir, cubit untuk zoom")}</Text>
+              </View>
+            )
+          )}
+          <View pointerEvents="none" style={styles.padLabelWrap}>
+            <MotionView visible={!!padLabel && !heldName} kind="fade" style={styles.padLabel} pointerEvents="none">
+              <Text cap={CAP.control} style={styles.padLabelText} numberOfLines={1}>
+                {t(padLabelText)}
+              </Text>
+            </MotionView>
+          </View>
         </View>
       )}
-      {touchpad && (
-        <View style={styles.padCard}>
-          <View ref={padElRef.pad} collapsable={false} onLayout={measurePadRects} style={styles.pad}>
-            {padHint && (
-              <View pointerEvents="none">
-                <Text style={styles.padText}>{PAD_HINT}</Text>
-              </View>
-            )}
-            <View pointerEvents="none" style={styles.padLabelWrap}>
-              <MotionView visible={!!padLabel} kind="fade" style={styles.padLabel} pointerEvents="none">
-                <Text style={styles.padLabelText} numberOfLines={1}>
-                  {padLabelText}
-                </Text>
-              </MotionView>
-            </View>
-          </View>
+      {actions && (
+        <View style={[styles.btnRow, { height: rows.button }]}>
+          {klikBtn("left", t("Klik kiri"), styles.btnLeft)}
+          {klikBtn("middle", t("Klik tengah"), null, "mouse-outline")}
+          {klikBtn("right", t("Klik kanan"), styles.btnRight)}
         </View>
       )}
       {children}
       </>
       )}
       </View>
+      </FoldArea>
       )}
+      <StreamSheet visible={sheetOpen} onClose={() => setSheetOpen(false)} />
     </View>
     </LayoutAnimationConfig>
   );
@@ -2521,72 +2344,24 @@ export default function ViewerPanel({ active = "" }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  topRow: { flexDirection: "row", alignItems: "center", gap: 6, height: 36, paddingHorizontal: 8 },
-  title: { color: COLORS.text, fontSize: 15, fontWeight: "800" },
-  topScroll: { flex: 1 },
-  topScrollContent: { flexDirection: "row", alignItems: "center", gap: 4 },
-  gear: { backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, borderRadius: 999, width: 30, height: 28, alignItems: "center", justifyContent: "center" },
-  gearText: { color: COLORS.muted, fontSize: 15, fontWeight: "800" },
-  fpsPill: { position: "absolute", top: 6, right: 6, maxWidth: "75%", backgroundColor: "rgba(9,9,11,0.8)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 6 },
-  fpsStats: { flexShrink: 1 },
-  fpsSound: { paddingLeft: 6, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: "rgba(255,255,255,0.25)" },
-  streamPop: { position: "absolute", top: 4, left: 0, right: 0 },
-  clickSeg: { position: "absolute", left: 6, bottom: 6, flexDirection: "row", gap: 4, backgroundColor: "rgba(9,9,11,0.7)", borderRadius: 999, padding: 3 },
-  clickSegBtn: { width: 34, height: 26, borderRadius: 999, backgroundColor: "rgba(39,39,42,0.9)", alignItems: "center", justifyContent: "center" },
-  toolbar: { flexDirection: "row", alignItems: "center", gap: 6, height: TOOLBAR_H, paddingHorizontal: 8, marginBottom: 6 },
-  tbBtn: { flex: 1, minWidth: 0, height: TOOLBAR_H, paddingHorizontal: 2, borderRadius: 10, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, alignItems: "center", justifyContent: "center", gap: 2 },
-  tbBtnOn: { backgroundColor: COLORS.chip },
-  tbBtnPressed: { opacity: 0.7 },
-  tbLabel: { color: COLORS.muted, fontSize: 10, fontWeight: "600" },
-  tbLabelOn: { color: COLORS.text, fontWeight: "700" },
-  morePop: { position: "absolute", right: 0, bottom: 6, width: 220 },
-  clickPop: { position: "absolute", left: 0, bottom: 6, width: 220 },
-  clickPopHead: { color: COLORS.muted, fontSize: 11, fontWeight: "600", paddingHorizontal: 10, paddingTop: 4, paddingBottom: 6 },
-  tbSegLine: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2, minWidth: 0, maxWidth: "100%" },
-  tbSegText: { flexShrink: 1 },
-  tbSegChevron: { flexShrink: 0 },
-  tbSeg: { flex: 2.4, flexDirection: "row", height: TOOLBAR_H, padding: 3, gap: 3, borderRadius: 12, backgroundColor: COLORS.chip },
-  tbSegBtn: { flex: 1, minWidth: 0, borderRadius: 9, alignItems: "center", justifyContent: "center", gap: 2 },
-  tbSegOn: { backgroundColor: COLORS.bg },
-  tbSegLabelOn: { color: COLORS.text, fontWeight: "700" },
-  zoomPill: { position: "absolute", bottom: 10, flexDirection: "row", alignItems: "center", gap: 4, height: 34, paddingHorizontal: 12, borderRadius: 17, backgroundColor: "rgba(9,9,11,0.9)", borderWidth: 1, borderColor: COLORS.line },
-  // Below the fps/sound pill in the top-right corner.
-  railPos: { top: 40, bottom: 8 },
-  zoomPillText: { color: COLORS.text, fontSize: 13, fontWeight: "800" },
-  miniCorner: { position: "absolute", left: 6, top: 6 },
-  aimWrap: { alignSelf: "flex-start" },
-  moreBox: { backgroundColor: "rgba(9,9,11,0.97)", borderRadius: 14, borderWidth: 1, borderColor: COLORS.line, padding: 6, gap: 2 },
-  moreItem: { flexDirection: "row", alignItems: "center", gap: 10, height: 44, paddingHorizontal: 10, borderRadius: 10 },
-  moreItemOn: { backgroundColor: COLORS.chip },
-  moreText: { color: COLORS.text, fontSize: 13, fontWeight: "600", flex: 1 },
-  moreNote: { color: COLORS.muted, fontSize: 10 },
-  monPick: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, height: 28, paddingLeft: 9, paddingRight: 5, borderRadius: 14, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, maxWidth: 130 },
-  monPickText: { color: COLORS.text, fontSize: 12, fontWeight: "700", flexShrink: 1 },
-  monPop: { position: "absolute", left: 0, top: 4 },
-  monBox: { backgroundColor: "rgba(9,9,11,0.97)", borderRadius: 14, borderWidth: 1, borderColor: COLORS.line, padding: 8, maxWidth: 300 },
-  popStats: { backgroundColor: COLORS.card, borderRadius: 12, marginHorizontal: 8, marginBottom: 4, paddingVertical: 6, paddingHorizontal: 8 },
-  controls: { height: CONTROL_H, paddingHorizontal: 8, paddingBottom: CONTROL_PAD, gap: CONTROL_GAP, overflow: "hidden" },
-  modes: { flexDirection: "row", alignItems: "center", gap: 4 },
-  subTab: { backgroundColor: COLORS.chip, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 10 },
-  subTabActive: { backgroundColor: COLORS.chip },
-  subText: { color: COLORS.muted, fontWeight: "700" },
-  subTextActive: { color: COLORS.text },
-  hint: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
-  transferWrap: { position: "absolute", left: 8, right: 8, top: 36 },
-  clipChip: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(9,9,11,0.92)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
-  clipChipText: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
-  hintPill: { alignSelf: "flex-start", backgroundColor: "rgba(9,9,11,0.8)", borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
-  overlayTop: { position: "absolute", left: 6, right: 6, top: 32, gap: 4 },
-  stalled: { backgroundColor: "rgba(127,29,29,0.9)", borderRadius: 8, padding: 8 },
-  stalledText: { color: COLORS.onDanger, fontSize: 12, fontWeight: "700", textAlign: "center" },
-  blocked: { backgroundColor: "rgba(9,9,11,0.9)", borderRadius: 8, padding: 6 },
-  blockedText: { color: COLORS.muted, fontSize: 11, fontWeight: "700", textAlign: "center" },
-  clickBtn: { flex: 1, backgroundColor: COLORS.chip, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  clickBtnActive: { backgroundColor: COLORS.fill },
-  clickText: { color: COLORS.text, fontWeight: "800", fontSize: 12 },
-  clickTextActive: { color: COLORS.onFill },
-  viewerBox: { flex: 1, minHeight: 160, marginHorizontal: 8, marginBottom: 6, position: "relative" },
-  viewerWrap: { flex: 1, borderRadius: 12, overflow: "hidden", backgroundColor: "#000" },
+  // Messages over the stream: one look for all of them, status shown by an icon.
+  chip: { alignSelf: "flex-start", maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 8, minHeight: 32, backgroundColor: COLORS.card, borderRadius: 12, paddingVertical: 6, paddingHorizontal: 12 },
+  chipText: { color: COLORS.text, fontSize: 14, fontWeight: "500", flexShrink: 1 },
+  overlayTop: { position: "absolute", right: RAIL_ROOM, top: EDGE, gap: 4 },
+  belowFullTools: { top: EDGE + 52 },
+  localChip: { position: "absolute", left: EDGE, bottom: EDGE },
+  caretBadge: { position: "absolute", top: EDGE, right: EDGE },
+  winWrap: { position: "absolute", right: RAIL_ROOM, top: EDGE },
+  lagWrap: { position: "absolute", right: RAIL_ROOM, top: EDGE },
+  lagBelowWin: { top: EDGE + 56 },
+  transferWrap: { position: "absolute", left: EDGE, right: EDGE, top: EDGE },
+  morePop: { position: "absolute", right: SIDE, bottom: 8 },
+  clickPop: { position: "absolute", left: SIDE, bottom: 8 },
+  fullTools: { position: "absolute", top: EDGE, flexDirection: "row", gap: 8 },
+  fullBtn: { width: 44, height: 44, borderRadius: 12, backgroundColor: "rgba(24,24,27,0.9)", alignItems: "center", justifyContent: "center" },
+  offline: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.6)" },
+  viewerBox: { flex: 1, minHeight: 160, position: "relative" },
+  viewerWrap: { flex: 1, overflow: "hidden", backgroundColor: "#000" },
   canvasFill: { width: "100%", height: "100%" },
   ring: {
     position: "absolute",
@@ -2604,40 +2379,25 @@ const styles = StyleSheet.create({
   ringLocal: { borderColor: COLORS.warn },
   ringHidden: { borderStyle: "dashed", borderColor: "rgba(250,250,250,0.45)" },
   ringIcon: { textShadowColor: "#000", textShadowRadius: 3 },
-  localChip: { position: "absolute", left: 8, bottom: 8, flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "rgba(9,9,11,0.92)", borderRadius: 999, borderWidth: 1, borderColor: "rgba(250,204,21,0.6)", paddingVertical: 4, paddingHorizontal: 9 },
-  localChipText: { color: COLORS.warn, fontSize: 11, fontWeight: "600" },
-  lookBar: { position: "absolute", left: 0, right: 0, bottom: 0, padding: 6, gap: 6 },
+  zoomPill: { position: "absolute", right: EDGE, bottom: EDGE, minWidth: 60, height: 36, paddingHorizontal: 12, borderRadius: 12, backgroundColor: COLORS.card, alignItems: "center", justifyContent: "center" },
+  zoomPillText: { color: COLORS.text, fontSize: 14, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  lookBar: { position: "absolute", left: 0, right: 0, bottom: 0, padding: EDGE },
   rulerWrap: { position: "absolute", left: 0, right: 0, bottom: 8, alignItems: "center", gap: 6 },
-  rulerValue: { height: 26, paddingHorizontal: 10, borderRadius: 13, backgroundColor: COLORS.warn, alignItems: "center", justifyContent: "center" },
-  rulerValueText: { color: COLORS.onFill, fontSize: 13, fontWeight: "800" },
-  ruler: { width: RULER_W, height: 48, borderRadius: 24, backgroundColor: "rgba(9,9,11,0.9)", borderWidth: 1, borderColor: "rgba(255,255,255,0.13)", overflow: "hidden" },
+  rulerValue: { height: 28, paddingHorizontal: 12, borderRadius: 8, backgroundColor: COLORS.card, alignItems: "center", justifyContent: "center" },
+  rulerValueText: { color: COLORS.text, fontSize: 14, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  ruler: { width: RULER_W, height: 48, borderRadius: 16, backgroundColor: COLORS.card, overflow: "hidden" },
   tape: { position: "absolute", left: 0, top: 0, bottom: 0, width: RULER_UNIT * LOG_MAX + 2 },
-  rTick: { position: "absolute", top: 17, width: 2, height: 9, marginLeft: -1, borderRadius: 1, backgroundColor: "rgba(255,255,255,0.35)" },
-  rTickBig: { top: 9, height: 17, backgroundColor: "rgba(255,255,255,0.85)" },
-  rLabel: { position: "absolute", top: 29, width: 24, textAlign: "center", color: "rgba(255,255,255,0.7)", fontSize: 10, fontWeight: "700" },
-  needle: { position: "absolute", left: RULER_W / 2 - 1.5, top: 4, bottom: 4, width: 3, borderRadius: 2, backgroundColor: COLORS.warn },
-  toolRow: { position: "absolute", left: 6, top: 6, flexDirection: "row", alignItems: "center", gap: 4 },
-  toolBtn: { width: 30, height: 26, borderRadius: 999, backgroundColor: "rgba(9,9,11,0.8)", alignItems: "center", justifyContent: "center" },
-  toolBtnOn: { backgroundColor: COLORS.chip, borderWidth: 1, borderColor: COLORS.line },
-  toolText: { color: COLORS.text, fontSize: 13, fontWeight: "800" },
-  toolTextOn: { color: COLORS.text },
-  sharpPill: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(9,9,11,0.7)", borderRadius: 999, paddingVertical: 3, paddingHorizontal: 7 },
-  sharpDot: { width: 7, height: 7, borderRadius: 4 },
-  sharpText: { color: COLORS.muted, fontSize: 9, fontWeight: "800" },
-  clickSegInline: { flexDirection: "row", gap: 3, backgroundColor: "rgba(9,9,11,0.7)", borderRadius: 999, padding: 3 },
-  aimBtn: { backgroundColor: COLORS.fill, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 12 },
-  aimText: { color: COLORS.onFill, fontWeight: "900", fontSize: 12 },
+  rTick: { position: "absolute", top: 13, width: 2, height: 9, marginLeft: -1, borderRadius: 1, backgroundColor: COLORS.dim },
+  rTickBig: { top: 6, height: 16, backgroundColor: COLORS.muted },
+  rLabel: { position: "absolute", top: 26, width: 24, textAlign: "center", color: COLORS.muted, fontSize: 12, fontWeight: "500" },
+  needle: { position: "absolute", left: RULER_W / 2 - 1.5, top: 4, height: 22, width: 3, borderRadius: 2, backgroundColor: COLORS.fill },
+  aimWrap: { alignSelf: "flex-start" },
+  aimBtn: { minWidth: 72, minHeight: 44, backgroundColor: COLORS.fill, borderRadius: 12, paddingHorizontal: 16, alignItems: "center", justifyContent: "center" },
+  aimText: { color: COLORS.onFill, fontWeight: "700", fontSize: 14 },
   reticle: { position: "absolute", left: "50%", top: "50%", width: 40, height: 40, marginLeft: -20, marginTop: -20 },
   retLine: { position: "absolute", backgroundColor: COLORS.text, borderRadius: 1, shadowColor: "#000", shadowOpacity: 0.8, shadowRadius: 2, elevation: 2 },
   retDot: { position: "absolute", left: 17, top: 17, width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.danger },
-  viewerBoxFull: { marginHorizontal: 0, marginBottom: 0 },
-  lookBottom: { flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "flex-end" },
-  zoomRowScroll: { flexGrow: 1, alignItems: "center" },
-  caretBadge: { position: "absolute", top: 6, right: 6, backgroundColor: "rgba(9,9,11,0.75)", borderRadius: 8, paddingVertical: 2, paddingHorizontal: 8 },
-  caretBadgeText: { color: COLORS.text, fontSize: 11, fontWeight: "700" },
-  zoomBadge: { backgroundColor: "rgba(9,9,11,0.9)", borderRadius: 8, paddingVertical: 4, paddingHorizontal: 12 },
-  zoomBadgeText: { color: COLORS.warn, fontWeight: "800", fontSize: 12 },
-  minimap: { backgroundColor: "rgba(9,9,11,0.85)", borderRadius: 6, borderWidth: 1, borderColor: COLORS.line, overflow: "hidden" },
+  minimap: { position: "absolute", left: EDGE, top: EDGE, backgroundColor: COLORS.card, borderRadius: 8, borderWidth: 1, borderColor: COLORS.dim, overflow: "hidden" },
   miniDot: {
     position: "absolute",
     left: 0,
@@ -2649,37 +2409,27 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: COLORS.bg,
   },
-  hintWrap: { position: "absolute", left: 0, top: 0, width: HINT, height: HINT },
-  hintBtn: {
-    width: HINT,
-    height: HINT,
-    borderRadius: HINT / 2,
-    backgroundColor: "rgba(9,9,11,0.85)",
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   viewport: { position: "absolute", borderWidth: 2, borderColor: COLORS.text, backgroundColor: "rgba(250,250,250,0.18)" },
-  thumbWrap: { position: "absolute", left: 6, right: 6, bottom: 6 },
-  error: { color: COLORS.danger, paddingHorizontal: 8, textAlign: "center", fontSize: 12 },
-  btnRow: { flexDirection: "row", gap: 6, height: PAD_BTN_H },
-  btn: { flex: 1, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  btnMid: { flex: 0, width: 52 },
-  btnText: { color: COLORS.text, fontWeight: "700", fontSize: 14 },
-  padCard: { flex: 1, flexDirection: "row", gap: 6, padding: 6, borderRadius: 14, backgroundColor: COLORS.card, borderWidth: StyleSheet.hairlineWidth, borderColor: COLORS.line },
-  // under a finger (a quick tap too); "Ditahan" (btnHeld) takes over after HOLD_SHOW_MS. Fill only:
+  hintWrap: { position: "absolute", left: 0, top: 0, width: HINT, height: HINT },
+  hintBtn: { width: HINT, height: HINT, borderRadius: HINT / 2, backgroundColor: COLORS.card, alignItems: "center", justifyContent: "center" },
+  controls: { marginTop: CONTROL_TOP, paddingHorizontal: SIDE, gap: GAP, overflow: "hidden" },
+  pad: { overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: COLORS.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderBottomLeftRadius: 4, borderBottomRightRadius: 4 },
+  padTexts: { alignItems: "center", gap: 4, paddingHorizontal: 16 },
+  padText: { color: COLORS.text, fontSize: 14, textAlign: "center" },
+  padSub: { color: COLORS.muted, fontSize: 14, textAlign: "center" },
+  padLabelWrap: { position: "absolute", top: 12, left: 0, right: 0, alignItems: "center" },
+  padLabel: { height: 32, borderRadius: 12, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: COLORS.chip },
+  padLabelText: { color: COLORS.text, fontSize: 14, fontWeight: "500" },
+  // The buttons sit 2 px under the pad, like on a laptop.
+  btnRow: { flexDirection: "row", gap: 2, marginTop: 2 - GAP },
+  btn: { flex: 1, borderRadius: 4, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
+  btnLeft: { borderBottomLeftRadius: 16 },
+  btnRight: { borderBottomRightRadius: 16 },
+  btnMid: { flexGrow: 0, flexBasis: 58 },
+  btnText: { color: COLORS.text, fontWeight: "500", fontSize: 14 },
+  // Under a finger (a quick tap too); "Ditahan" (btnHeld) takes over after HOLD_SHOW_MS. Fill only:
   // a scale would skew the hit rects measurePadRects() reads when the last finger lifts.
-  btnPressed: { backgroundColor: COLORS.chip },
+  btnPressed: { backgroundColor: COLORS.hi },
   btnHeld: { backgroundColor: COLORS.fill },
-  btnTextHeld: { color: COLORS.onFill },
-  btnTextMid: { fontWeight: "700", fontSize: 10 },
-  pad: { flex: 1, overflow: "hidden", alignItems: "center", justifyContent: "center", padding: 2 },
-  padText: { color: COLORS.muted, fontSize: 11, lineHeight: 16, textAlign: "center", paddingHorizontal: 8 },
-  padLabelWrap: { position: "absolute", top: 6, left: 0, right: 0, alignItems: "center" },
-  padLabel: { height: 30, borderRadius: 15, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: COLORS.fill },
-  padLabelText: { color: COLORS.onFill, fontSize: 12, fontWeight: "700" },
-  lagWrap: { position: "absolute", left: 8, right: 64, top: 36 },
-  lagBelowWin: { top: 74 },
-  winWrap: { position: "absolute", left: 8, right: 64, top: 34 },
+  btnTextHeld: { color: COLORS.onFill, fontWeight: "600" },
 });

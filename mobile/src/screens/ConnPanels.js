@@ -1,19 +1,21 @@
-/** Shared pieces of the connect + devices screens: the live connection log
- * (with Share/copy) and the recent-PC list. */
+/** Shared pieces of the connect + devices screens: the connection log (with
+ * share) and the list of PCs used before. */
 import React, { useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
-import Animated, { FadeInDown, FadeOut, LinearTransition } from "react-native-reanimated";
-import { PressScale } from "../motion";
-import { MOTION } from "../motionmath";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Text from "../AppText";
-import { COLORS } from "../components";
+import { useT } from "../i18n";
+import { PressScale, SwapIcon } from "../motion";
+import { Card, SectionTitle } from "../settingsui";
+import { linkName } from "../statusview";
+import { COLORS } from "../theme";
 import { addListener, connLog, connLogText, getRecent } from "../connection";
 import { clockOf } from "../connlog";
-import { agoText } from "../recent";
+import { agoView } from "../recent";
 
-const LEVEL_COLOR = { error: COLORS.danger, warn: COLORS.warn, ok: COLORS.ok, info: COLORS.muted };
+const LEVEL_COLOR = { error: COLORS.dangerSoft, warn: COLORS.warn, ok: COLORS.ok, info: COLORS.muted };
 
-export function useConnLog() {
+function useConnLog() {
   const [items, setItems] = useState(connLog.list());
   useEffect(() => connLog.subscribe((list) => setItems(list.slice())), []);
   return items;
@@ -30,110 +32,119 @@ export function useRecent() {
   return recent;
 }
 
-export function shareLog() {
-  Share.share({ message: connLogText(), title: "PCRemote log" }).catch(() => {});
-}
-
-/** Newest line on top. `lines` = how many to show before "Semua". */
-export function LogPanel({ lines = 6, maxHeight = 180, title = "Log koneksi" }) {
+function LogLines() {
+  const t = useT();
   const items = useConnLog();
-  const [all, setAll] = useState(false);
-  const shown = all ? items : items.slice(0, lines);
+  if (!items.length) return <Text style={styles.empty}>{t("Belum ada catatan.")}</Text>;
+  return items.map((it, i) => (
+    <Text key={`${it.ts}-${i}`} style={[styles.line, { color: LEVEL_COLOR[it.level] || LEVEL_COLOR.info }]}>
+      <Text style={styles.time}>{clockOf(it.ts).slice(0, 8)} </Text>
+      {it.text}
+    </Text>
+  ));
+}
+
+/** Every connect step, newest on top. Folded: it is for finding out why
+ * something failed, the screen itself already says what failed. */
+export function LogPanel() {
+  const t = useT();
+  const [open, setOpen] = useState(false);
   return (
-    <View style={styles.logBox}>
+    <View style={styles.log}>
       <View style={styles.logHead}>
-        <Text style={styles.logTitle}>{title}</Text>
-        {items.length > lines && (
-          <Pressable onPress={() => setAll((v) => !v)} hitSlop={6}>
-            <Text style={styles.logBtn}>{all ? "Ringkas" : `Semua (${items.length})`}</Text>
-          </Pressable>
-        )}
-        <Pressable onPress={shareLog} hitSlop={6}>
-          <Text style={styles.logBtn}>Salin / Bagikan</Text>
+        <Pressable
+          onPress={() => setOpen((v) => !v)}
+          style={({ pressed }) => [styles.logTitle, pressed && styles.pressed]}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+        >
+          <Text style={styles.name}>{t("Rincian koneksi")}</Text>
+          <SwapIcon name={open ? "chevron-up" : "chevron-down"} size={22} color={COLORS.muted} />
         </Pressable>
-      </View>
-      <ScrollView style={{ maxHeight: all ? maxHeight * 2 : maxHeight }} nestedScrollEnabled>
-        {shown.length ? (
-          shown.map((it, i) => (
-            <Text key={`${it.ts}-${i}`} style={[styles.logLine, { color: LEVEL_COLOR[it.level] || LEVEL_COLOR.info }]}>
-              <Text style={styles.logTime}>{clockOf(it.ts).slice(0, 8)} </Text>
-              {it.text}
-            </Text>
-          ))
-        ) : (
-          <Text style={styles.logEmpty}>Belum ada aktivitas.</Text>
+        {open && (
+          <PressScale onPress={() => Share.share({ message: connLogText(), title: "PC Remote" }).catch(() => {})} style={styles.share}>
+            <Text style={styles.shareText}>{t("Bagikan")}</Text>
+          </PressScale>
         )}
-      </ScrollView>
+      </View>
+      {open && (
+        <ScrollView style={styles.lines} contentContainerStyle={styles.linesIn} nestedScrollEnabled>
+          <LogLines />
+        </ScrollView>
+      )}
     </View>
   );
 }
 
-export function RecentList({ recent, currentCode, onConnect, onForget, busy }) {
+/** A tap connects. "Atur" turns the chevrons into delete buttons. */
+export function RecentList({ recent, onConnect, onForget, busy }) {
+  const t = useT();
+  const [editing, setEditing] = useState(false);
   if (!recent.length) return null;
+  const about = (r) => {
+    const ago = agoView(r.lastAt);
+    const when = ago ? t(ago.text, ago.vars) : "";
+    const link = linkName(r.link);
+    if (when && link) return t("Terakhir {when}, lewat {link}", { when, link });
+    return link ? t("Terakhir lewat {link}", { link }) : when;
+  };
+  const forget = (r) =>
+    Alert.alert(t("Hapus {name} dari daftar?", { name: r.name || "PC" }), t("Untuk tersambung lagi, pindai kode QR di PC itu."), [
+      { text: t("Batal"), style: "cancel" },
+      { text: t("Hapus PC"), style: "destructive", onPress: () => onForget(r) },
+    ]);
   return (
-    <View style={styles.recentBox}>
-      <Text style={styles.sectionTitle}>Recent PC</Text>
-      {recent.map((r, i) => {
-        const current = r.code === currentCode;
-        return (
-          <Animated.View
+    <View style={styles.group}>
+      <View style={styles.groupHead}>
+        <SectionTitle>{t("PC sebelumnya")}</SectionTitle>
+        <PressScale onPress={() => setEditing((v) => !v)} style={styles.edit}>
+          <Text style={styles.editText}>{editing ? t("Selesai") : t("Atur")}</Text>
+        </PressScale>
+      </View>
+      <Card>
+        {recent.map((r) => (
+          <Pressable
             key={r.code}
-            entering={FadeInDown.delay(Math.min(i, 6) * MOTION.listStagger).duration(220)}
-            exiting={FadeOut.duration(150)}
-            layout={LinearTransition.duration(200)}
-            style={styles.recentRow}
+            disabled={busy && !editing}
+            onPress={() => (editing ? forget(r) : onConnect(r))}
+            style={({ pressed }) => [styles.row, pressed && styles.pressed, busy && !editing && styles.off]}
+            accessibilityRole="button"
+            accessibilityLabel={editing ? t("Hapus {name}", { name: r.name || "PC" }) : t("Hubungkan ke {name}", { name: r.name || "PC" })}
           >
-            <PressScale style={styles.recentMain} disabled={busy} onPress={() => onConnect(r)} scaleTo={0.98}>
-              <Text style={styles.recentName} numberOfLines={1}>
+            <MaterialCommunityIcons name="monitor" size={24} color={COLORS.muted} />
+            <View style={styles.texts}>
+              <Text style={styles.name} numberOfLines={1}>
                 {r.name || "PC"}
-                {current ? "  ·  aktif" : ""}
               </Text>
-              <Text style={styles.recentMeta} numberOfLines={1}>
-                {agoText(r.lastAt)}
-                {r.link ? ` · ${r.link}` : ""} · kode {r.code.slice(0, 2)}••••••
-              </Text>
-            </PressScale>
-            <Pressable
-              hitSlop={8}
-              style={styles.recentX}
-              onPress={() =>
-                Alert.alert("Hapus PC?", `${r.name || "PC"} dihapus dari HP ini. Untuk konek lagi perlu scan QR.`, [
-                  { text: "Batal", style: "cancel" },
-                  { text: "Hapus", style: "destructive", onPress: () => onForget(r) },
-                ])
-              }
-            >
-              <Text style={styles.recentXText}>✕</Text>
-            </Pressable>
-          </Animated.View>
-        );
-      })}
+              {!!about(r) && <Text style={styles.meta}>{about(r)}</Text>}
+            </View>
+            <SwapIcon name={editing ? "trash-can-outline" : "chevron-right"} size={22} color={editing ? COLORS.dangerSoft : COLORS.muted} />
+          </Pressable>
+        ))}
+      </Card>
     </View>
   );
 }
-
-export const panelStyles = StyleSheet.create({
-  sectionTitle: { color: COLORS.muted, fontSize: 12, fontWeight: "800", letterSpacing: 1, textTransform: "uppercase" },
-});
 
 const styles = StyleSheet.create({
-  logBox: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.line, borderRadius: 12, padding: 9, gap: 4 },
-  logHead: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 2 },
-  logTitle: { color: COLORS.muted, fontSize: 12, fontWeight: "800", flex: 1, letterSpacing: 1, textTransform: "uppercase" },
-  logBtn: { color: COLORS.text, fontSize: 13, fontWeight: "800", paddingVertical: 6, paddingHorizontal: 4 },
-  logLine: { fontSize: 11, fontFamily: "monospace", paddingVertical: 1 },
-  logTime: { color: COLORS.dim },
-  logEmpty: { color: COLORS.dim, fontSize: 12 },
-  sectionTitle: panelStylesTitle(),
-  recentBox: { gap: 6 },
-  recentRow: { flexDirection: "row", alignItems: "center", backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.line, borderRadius: 12 },
-  recentMain: { flex: 1, paddingVertical: 13, paddingHorizontal: 13 },
-  recentName: { color: COLORS.text, fontWeight: "800", fontSize: 14 },
-  recentMeta: { color: COLORS.muted, fontSize: 12, marginTop: 2 },
-  recentX: { paddingHorizontal: 18, paddingVertical: 16, borderLeftWidth: 1, borderLeftColor: COLORS.line },
-  recentXText: { color: COLORS.danger, fontWeight: "800", fontSize: 18 },
+  pressed: { backgroundColor: COLORS.chip },
+  off: { opacity: 0.4 },
+  log: { backgroundColor: COLORS.card, borderRadius: 16, overflow: "hidden" },
+  logHead: { flexDirection: "row", alignItems: "center" },
+  logTitle: { flex: 1, minHeight: 52, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  share: { minHeight: 44, paddingHorizontal: 16, justifyContent: "center" },
+  shareText: { color: COLORS.text, fontSize: 14, fontWeight: "600" },
+  lines: { maxHeight: 320, borderTopWidth: 1, borderTopColor: COLORS.line },
+  linesIn: { paddingHorizontal: 16, paddingVertical: 12, gap: 4 },
+  line: { fontSize: 12, lineHeight: 17, fontFamily: "monospace" },
+  time: { color: COLORS.muted },
+  empty: { color: COLORS.muted, fontSize: 14 },
+  group: { gap: 4 },
+  groupHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  edit: { minHeight: 44, minWidth: 44, paddingLeft: 16, alignItems: "flex-end", justifyContent: "center" },
+  editText: { color: COLORS.muted, fontSize: 14, fontWeight: "500" },
+  row: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 64, paddingHorizontal: 16, paddingVertical: 8 },
+  texts: { flex: 1, minWidth: 0, gap: 2 },
+  name: { color: COLORS.text, fontSize: 16, fontWeight: "500" },
+  meta: { color: COLORS.muted, fontSize: 12, lineHeight: 16 },
 });
-
-function panelStylesTitle() {
-  return { color: COLORS.muted, fontSize: 12, fontWeight: "800", letterSpacing: 1, textTransform: "uppercase" };
-}

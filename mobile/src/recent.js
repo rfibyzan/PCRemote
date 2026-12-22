@@ -40,12 +40,12 @@ export function newestAnnounce(bodies) {
   return best;
 }
 
-/** "3 menit lalu" style age for lists. */
-export function agoText(ts, now = Date.now()) {
-  if (!ts) return "";
+/** "3 menit lalu" style age for lists: {text, vars} for t(), or null. */
+export function agoView(ts, now = Date.now()) {
+  if (!ts) return null;
   const s = Math.max(0, Math.round((now - ts) / 1000));
-  if (s < 60) return "baru saja";
-  if (s < 3600) return `${Math.floor(s / 60)} menit lalu`;
-  if (s < 86400) return `${Math.floor(s / 3600)} jam lalu`;
-  return `${Math.floor(s / 86400)} hari lalu`;
+  if (s < 60) return { text: "baru saja" };
+  if (s < 3600) return { text: "{n} menit lalu", vars: { n: Math.floor(s / 60) } };
+  if (s < 86400) return { text: "{n} jam lalu", vars: { n: Math.floor(s / 3600) } };
+  return { text: "{n} hari lalu", vars: { n: Math.floor(s / 86400) } };
 }

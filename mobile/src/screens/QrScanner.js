@@ -3,12 +3,15 @@
  * instead of crashing (the phone camera app + deep link still works).
  */
 import React, { useRef } from "react";
-import { Modal, Pressable, StyleSheet, View } from "react-native";
-import Animated, { FadeIn } from "react-native-reanimated";
+import { Modal, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Pulse, popIn } from "../motion";
+import { PressScale, Pulse, SwapText, popIn } from "../motion";
 import Text from "../AppText";
-import { COLORS } from "../components";
+import Button from "../Button";
+import { useT } from "../i18n";
+import { COLORS } from "../theme";
 import { parsePairQr } from "../pairqr";
 
 let Camera = null;
@@ -19,28 +22,32 @@ try {
 }
 
 export default function QrScanner({ visible, onClose, onResult }) {
+  const t = useT();
+  const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <View style={styles.root}>
         {visible && (Camera ? <ScanBody onResult={onResult} /> : <NoCamera />)}
-        <Pressable onPress={onClose} style={styles.close} hitSlop={8}>
-          <Text style={styles.closeText}>Tutup</Text>
-        </Pressable>
+        <PressScale onPress={onClose} style={[styles.close, { top: insets.top + 12 }]} accessibilityLabel={t("Tutup pemindai")}>
+          <MaterialCommunityIcons name="close" size={24} color={COLORS.text} />
+        </PressScale>
       </View>
     </Modal>
   );
 }
 
 function NoCamera() {
+  const t = useT();
   return (
     <View style={styles.center}>
-      <Text style={styles.title}>Scanner belum tersedia</Text>
-      <Text style={styles.hint}>Build APK ini belum berisi kamera. Pakai aplikasi kamera HP untuk scan QR di PC, atau ketik kodenya.</Text>
+      <Text style={styles.title}>{t("Kamera belum bisa dipakai di sini")}</Text>
+      <Text style={styles.hint}>{t("Pindai kode QR dengan aplikasi kamera HP, atau ketik kode yang tampil di PC.")}</Text>
     </View>
   );
 }
 
 function ScanBody({ onResult }) {
+  const t = useT();
   const [perm, requestPerm] = Camera.useCameraPermissions();
   const done = useRef(false);
   const [bad, setBad] = React.useState(false);
@@ -52,11 +59,9 @@ function ScanBody({ onResult }) {
   if (!perm.granted) {
     return (
       <View style={styles.center}>
-        <Text style={styles.title}>Izin kamera</Text>
-        <Text style={styles.hint}>Kamera dipakai hanya untuk membaca QR di layar PC.</Text>
-        <Pressable onPress={requestPerm} style={styles.btn}>
-          <Text style={styles.btnText}>Izinkan kamera</Text>
-        </Pressable>
+        <Text style={styles.title}>{t("Izinkan kamera")}</Text>
+        <Text style={styles.hint}>{t("Kamera hanya dipakai untuk membaca kode QR di layar PC.")}</Text>
+        <Button kind="primary" big label={t("Izinkan kamera")} onPress={requestPerm} style={styles.allow} />
       </View>
     );
   }
@@ -88,9 +93,11 @@ function ScanBody({ onResult }) {
             )}
           </View>
         </Pulse>
-        <Animated.View key={ok ? "ok" : bad ? "bad" : "aim"} entering={FadeIn.duration(160)}>
-          <Text style={styles.frameText}>{ok ? "QR terbaca, menghubungkan…" : bad ? "Itu bukan QR PC Remote" : "Arahkan ke QR di layar PC"}</Text>
-        </Animated.View>
+        <SwapText id={ok ? "ok" : bad ? "bad" : "aim"}>
+          <Text style={styles.frameText} accessibilityLiveRegion="polite">
+            {ok ? t("Kode terbaca, menghubungkan") : bad ? t("Itu bukan kode QR PC Remote") : t("Arahkan ke kode QR di layar PC")}
+          </Text>
+        </SwapText>
       </View>
     </View>
   );
@@ -98,16 +105,14 @@ function ScanBody({ onResult }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: "#000" },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 28, gap: 12, backgroundColor: COLORS.bg },
-  title: { color: COLORS.text, fontSize: 20, fontWeight: "800" },
-  hint: { color: COLORS.muted, textAlign: "center" },
-  btn: { backgroundColor: COLORS.fill, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 18 },
-  btnText: { color: COLORS.onFill, fontWeight: "800" },
-  frameWrap: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", gap: 16 },
-  frame: { width: 240, height: 240, borderRadius: 18, borderWidth: 3, borderColor: COLORS.text, alignItems: "center", justifyContent: "center" },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 12, backgroundColor: COLORS.bg },
+  title: { color: COLORS.text, fontSize: 24, lineHeight: 30, fontWeight: "700", textAlign: "center" },
+  hint: { color: COLORS.muted, fontSize: 16, lineHeight: 24, textAlign: "center", maxWidth: 360 },
+  allow: { marginTop: 12, paddingHorizontal: 32 },
+  frameWrap: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", gap: 24 },
+  frame: { width: 240, height: 240, borderRadius: 24, borderWidth: 3, borderColor: COLORS.text, alignItems: "center", justifyContent: "center" },
   frameOk: { borderColor: COLORS.ok },
   tick: { width: 84, height: 84, borderRadius: 42, backgroundColor: COLORS.ok, alignItems: "center", justifyContent: "center" },
-  frameText: { color: COLORS.text, fontWeight: "800", backgroundColor: "rgba(0,0,0,0.55)", paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999 },
-  close: { position: "absolute", top: 44, right: 18, backgroundColor: "rgba(9,9,11,0.85)", borderRadius: 999, paddingVertical: 8, paddingHorizontal: 14 },
-  closeText: { color: COLORS.text, fontWeight: "800" },
+  frameText: { color: COLORS.text, fontSize: 16, fontWeight: "600", backgroundColor: COLORS.card, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12, overflow: "hidden", textAlign: "center" },
+  close: { position: "absolute", right: 16, width: 44, height: 44, backgroundColor: COLORS.card, borderRadius: 12, alignItems: "center", justifyContent: "center" },
 });

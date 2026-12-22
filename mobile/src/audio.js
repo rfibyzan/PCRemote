@@ -1,5 +1,5 @@
 /**
- * PC sound on the phone ("Suara" in the viewer toolbar).
+ * PC sound on the phone ("Suara PC" in the stream settings).
  *
  * On  = ask the agent for sound ({t:"audio", on:true}) and play the "PA"
  *       Opus packets natively (OpusPlayer.kt).
@@ -13,6 +13,7 @@ import * as SecureStore from "expo-secure-store";
 import { audioPush, audioStart, audioStop, audioSupported } from "../modules/pcremote-video";
 import { addListener, connLog, getStatus, send, setAudioHandler } from "./connection";
 import { agentHasAudio } from "./audioproto";
+import { tr } from "./i18n";
 
 export const STORE_AUDIO = "pcremote.audio";
 
@@ -99,8 +100,8 @@ addListener((event) => {
     const wasPlaying = st.playing;
     st.playing = Boolean(event.running && event.on);
     const err = event.error ? String(event.error) : "";
-    if (err && err !== st.error) connLog.add(`Suara PC: ${err}`, "warn");
-    else if (st.playing && !wasPlaying) connLog.add("Suara PC: diputar di HP", "ok");
+    if (err && err !== st.error) connLog.add(`${tr("Suara PC")}: ${err}`, "warn");
+    else if (st.playing && !wasPlaying) connLog.add(tr("Suara PC diputar di HP ini."), "ok");
     st.error = err;
     emit();
   }

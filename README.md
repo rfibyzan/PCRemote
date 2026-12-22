@@ -74,7 +74,7 @@ PCRemote\
 2. Jika muncul *Windows protected your PC*: klik **More info › Run anyway**.
 3. Jika Windows Firewall bertanya, pilih **Allow** (PC Remote juga menambahkan aturan firewall sendiri).
 4. Ikon PC Remote muncul di tray (dekat jam; cek panah ^ ikon tersembunyi).
-   Klik ikonnya (atau klik kanan › **Open dashboard**) untuk membuka dashboard di browser.
+   Klik ikonnya (atau klik kanan › **Buka dashboard**) untuk membuka dashboard di browser.
 
 Dashboard menampilkan **Kode pairing** dan QR di bagian **Pasangkan HP**.
 
@@ -131,7 +131,7 @@ Tidak ada prompt UAC saat login, dan muncul juga di Task Manager › Startup.
 
 ## 9. Menutup dan memperbarui
 
-- **Menutup:** klik kanan ikon tray › **Close PC Remote**.
+- **Menutup:** klik kanan ikon tray › **Tutup PC Remote**.
 - **Memperbarui:** ekstrak versi baru (boleh menimpa folder lama), lalu jalankan `PCRemote.exe` lagi.
   PC Remote yang lama otomatis ditutup dan diganti. Versi rilis menampilkan banner di dashboard bila ada versi baru.
 
@@ -249,6 +249,10 @@ cd android
 
 Hasilnya `mobile\android\app\build\outputs\apk\release\app-release.apk`. Sebelum build, naikkan
 `version` dan `versionCode` di `mobile/app.json` (supaya bisa diinstal menimpa versi lama tanpa menghapus data).
+
+Build lokal memakai kunci debug, sedangkan APK di Releases memakai kunci rilis, jadi HP menolak menimpa yang satu
+dengan yang lain. Untuk menimpa aplikasi dari Releases, jalankan `tools\sign-apk.bat` dan ketik kata sandi keystore
+(`mobile/*.jks`, tidak ikut di repo). Hasilnya `PCRemote-signed.apk` di folder utama.
 
 ### Merilis ke GitHub
 

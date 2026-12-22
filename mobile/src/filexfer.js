@@ -88,7 +88,7 @@ function waitConnected(fresh = false) {
     subscribe: addListener,
     match: (e) => e.t === "hello",
     timeoutMs: CONNECT_WAIT_MS,
-    timeoutMessage: "PC belum tersambung lagi, coba kirim ulang",
+    timeoutMessage: "PC belum tersambung lagi. Coba kirim ulang.",
   });
 }
 
@@ -100,7 +100,7 @@ function waitFor(st, pred, ms = STEP_TIMEOUT_MS) {
     if (pred()) return resolve();
     const timer = setTimeout(() => {
       st.wake = null;
-      reject(new Error("PC tidak menjawab"));
+      reject(new Error("PC tidak menjawab."));
     }, ms);
     st.wake = () => {
       if (st.error) {
@@ -137,11 +137,11 @@ async function sendOne(asset) {
       patch(id, { status: "sending" });
       started = true;
       try {
-        if (!send({ t: "fileStart", id, name: tr.name, size })) throw new Error("tidak tersambung ke PC");
+        if (!send({ t: "fileStart", id, name: tr.name, size })) throw new Error("Sambungan ke PC terputus.");
         await waitFor(st, () => st.ready, HANDSHAKE_MS);
         break;
       } catch (err) {
-        if (attempt > 0 || st.error === "dibatalkan di PC" || (st.error && st.error !== "koneksi putus")) throw err;
+        if (attempt > 0 || st.error === "Dibatalkan di PC." || (st.error && st.error !== "Sambungan ke PC terputus.")) throw err;
         send({ t: "fileCancel", id });
         out.delete(id);
         started = false;
@@ -154,8 +154,8 @@ async function sendOne(asset) {
     while (sent < size) {
       await waitFor(st, () => seq - st.acked < WINDOW);
       const bytes = handle.readBytes(Math.min(CHUNK, size - sent));
-      if (!bytes.length) throw new Error("file tidak bisa dibaca");
-      if (!send({ t: "fileChunk", id, seq, b64: encodeBase64(bytes) })) throw new Error("koneksi ke PC putus");
+      if (!bytes.length) throw new Error("File tidak bisa dibaca.");
+      if (!send({ t: "fileChunk", id, seq, b64: encodeBase64(bytes) })) throw new Error("Sambungan ke PC terputus.");
       sent += bytes.length;
       seq += 1;
     }
@@ -200,7 +200,7 @@ function onReply(m) {
   } else if (m.t === "fileDone") {
     st.done = true;
     st.path = String(m.path || "");
-  } else st.error = String(m.error || "dibatalkan di PC");
+  } else st.error = String(m.error || "Dibatalkan di PC.");
   st.wake?.();
   return true;
 }
@@ -252,9 +252,9 @@ function closeIn(id, remove) {
   return e;
 }
 
-function failIn(id, error) {
+function failIn(id, error, detail) {
   closeIn(id, true);
-  send({ t: "fileError", id, error });
+  send({ t: "fileError", id, error: detail ? `${error} (${detail?.message || detail})` : error });
   patch(id, { status: "error", error });
 }
 
@@ -279,18 +279,18 @@ function onChunk(m) {
   const id = String(m.id || "");
   const e = inn.get(id);
   if (!e) return;
-  if (Number(m.seq) !== e.seq) return failIn(id, "potongan file tidak berurutan");
+  if (Number(m.seq) !== e.seq) return failIn(id, "File rusak di perjalanan. Coba kirim ulang.");
   let bytes;
   try {
     bytes = decodeBase64(String(m.b64 || ""));
   } catch {
-    return failIn(id, "data rusak");
+    return failIn(id, "File rusak di perjalanan. Coba kirim ulang.");
   }
-  if (e.got + bytes.length > e.size) return failIn(id, "ukuran file tidak cocok");
+  if (e.got + bytes.length > e.size) return failIn(id, "File rusak di perjalanan. Coba kirim ulang.");
   try {
     e.handle.writeBytes(bytes);
   } catch (err) {
-    return failIn(id, `gagal menulis: ${err?.message || err}`);
+    return failIn(id, "File tidak bisa disimpan di HP.", err);
   }
   e.got += bytes.length;
   e.seq += 1;
@@ -302,7 +302,7 @@ function onEnd(m) {
   const id = String(m.id || "");
   const e = inn.get(id);
   if (!e) return;
-  if (e.got !== e.size) return failIn(id, "file tidak lengkap");
+  if (e.got !== e.size) return failIn(id, "File rusak di perjalanan. Coba kirim ulang.");
   closeIn(id, false);
   send({ t: "fileDone", id, name: e.file.name });
   patch(id, { status: "done", got: e.size });
@@ -332,7 +332,7 @@ function mimeOf(name) {
 /** "Buka": Android share sheet (open with an app, save to Drive/Files...). */
 export async function openReceived(tr) {
   if (!Sharing) throw new Error(NEEDS_NEW_BUILD);
-  if (!(await Sharing.isAvailableAsync())) throw new Error("berbagi tidak tersedia di HP ini");
+  if (!(await Sharing.isAvailableAsync())) throw new Error("HP ini tidak bisa membuka file dari sini.");
   await Sharing.shareAsync(tr.uri, { mimeType: mimeOf(tr.name), dialogTitle: tr.name });
 }
 
@@ -341,7 +341,7 @@ const SAVE_MAX = 200 * 1024 * 1024; // whole file goes through memory once
 /** "Simpan": copy into a folder the user picked once (e.g. Download). */
 export async function saveReceived(tr) {
   const src = new File(tr.uri);
-  if (src.size > SAVE_MAX) throw new Error("file terlalu besar untuk Simpan, pakai Buka lalu pilih aplikasi File");
+  if (src.size > SAVE_MAX) throw new Error("File ini terlalu besar untuk disimpan langsung. Ketuk Buka, lalu pilih aplikasi File.");
   let dir = null;
   try {
     const saved = await SecureStore.getItemAsync(STORE_SAVE_DIR);
@@ -388,7 +388,7 @@ export function startFileTransfer() {
       case "fileCancel":
         if (!onReply(m)) {
           closeIn(String(m.id || ""), true);
-          patch(m.id, { status: "error", error: "dibatalkan di PC" });
+          patch(m.id, { status: "error", error: "Dibatalkan di PC." });
         }
         break;
       case "fileReady":
@@ -400,10 +400,10 @@ export function startFileTransfer() {
       case "close":
         for (const id of [...inn.keys()]) {
           closeIn(id, true);
-          patch(id, { status: "error", error: "koneksi putus" });
+          patch(id, { status: "error", error: "Sambungan ke PC terputus." });
         }
         for (const st of out.values()) {
-          st.error = "koneksi putus";
+          st.error = "Sambungan ke PC terputus.";
           st.wake?.();
         }
         break;

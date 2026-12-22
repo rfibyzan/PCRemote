@@ -1,12 +1,14 @@
 /** Editor sheet for one custom shortcut (WIN > Pintasan): name, modifier
- * chips, one main key from a paged picker, preview, Tes kirim, Simpan. */
+ * keys, one main key from a paged picker, preview, try it, save. */
 import React, { useEffect, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
-import Text from "./AppText";
-import Animated, { FadeIn } from "react-native-reanimated";
-import { COLORS } from "./components";
-import { MotionModal, MotionPanel, PressScale, useLatched } from "./motion";
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Text, { CAP } from "./AppText";
+import Button from "./Button";
+import Sheet, { SheetHead } from "./Sheet";
+import { useT } from "./i18n";
+import { PressScale, SlideTabs, SwapText, useLatched } from "./motion";
+import { COLORS } from "./theme";
 import { msg } from "./protocol";
 import { send } from "./connection";
 import { SC_KEY_PAGES, SC_MODS, SC_MOD_LABEL, comboKeys, comboLabel, keyLabel } from "./shortcutmath";
@@ -16,15 +18,16 @@ import { SC_KEY_PAGES, SC_MODS, SC_MOD_LABEL, comboKeys, comboLabel, keyLabel } 
 // PgDn) get fewer, wider columns. The box keeps one height for every page
 // (A-Z fits without scrolling), so the sheet never jumps when switching.
 const KEY_GAP = 6;
-const KEY_H = 40;
+const KEY_H = 44;
 const KEY_ROWS = 4;
-const KEYS_H = KEY_ROWS * KEY_H + (KEY_ROWS - 1) * KEY_GAP + 4;
+const KEYS_H = KEY_ROWS * KEY_H + (KEY_ROWS - 1) * KEY_GAP;
 function colsFor(keys) {
   const longest = Math.max(...keys.map((k) => keyLabel(k).length));
   return longest > 3 ? 4 : 7;
 }
 
 export default function ShortcutEditor({ visible, initial, onSave, onDelete, onClose }) {
+  const t = useT();
   const shown = useLatched(initial); // title stays put while the sheet fades out
   const del = useLatched(onDelete);
   const [name, setName] = useState("");
@@ -51,118 +54,114 @@ export default function ShortcutEditor({ visible, initial, onSave, onDelete, onC
   const keyW = gridW ? Math.floor((gridW - KEY_GAP * (cols - 1)) / cols) : 0;
   const canDelete = Boolean(visible ? onDelete : del);
 
+  const combo = ready ? comboLabel(draft) : t("Pilih tombol pintasan");
+  const pageTitle = (i) => t(SC_KEY_PAGES[i][0]);
+
   return (
-    <MotionModal visible={visible} onRequestClose={onClose}>
-      <Pressable style={styles.dim} onPress={onClose} />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.sheetWrap} pointerEvents="box-none">
-        <MotionPanel kind="sheet" style={[styles.sheet, { paddingBottom: 16 + insets.bottom }]}>
-          <View style={styles.grab} />
-          <Text style={styles.title}>{shown?.id ? "Edit pintasan" : "Pintasan baru"}</Text>
-
-          <Text style={styles.label}>Nama</Text>
-          <TextInput
-            style={styles.input}
-            value={name}
-            onChangeText={setName}
-            placeholder={ready ? comboLabel(draft) : "mis. Listary"}
-            placeholderTextColor={COLORS.muted}
-            maxLength={24}
-          />
-
-          <Text style={styles.label}>Tombol pengubah</Text>
-          <View style={styles.row}>
-            {SC_MODS.map((m) => (
-              <PressScale key={m} onPress={() => toggleMod(m)} style={[styles.mod, mods.includes(m) && styles.on]}>
-                <Text style={[styles.modText, mods.includes(m) && styles.onText]}>{SC_MOD_LABEL[m]}</Text>
-              </PressScale>
-            ))}
+    <Sheet visible={visible} onClose={onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.shrink}>
+        <SheetHead title={shown?.id ? t("Ubah pintasan") : t("Pintasan baru")} onClose={onClose} />
+        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 16 + insets.bottom }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <View style={styles.group}>
+            <Text style={styles.label}>{t("Nama")}</Text>
+            <TextInput
+              style={styles.input}
+              value={name}
+              onChangeText={setName}
+              placeholder={ready ? comboLabel(draft) : "Listary"}
+              placeholderTextColor={COLORS.muted}
+              accessibilityLabel={t("Nama pintasan")}
+              maxLength={24}
+            />
           </View>
 
-          <Text style={styles.label}>Tombol utama</Text>
-          <View style={styles.pages}>
-            {SC_KEY_PAGES.map(([title], i) => (
-              <Pressable key={title} onPress={() => setPage(i)} style={[styles.pageTab, page === i && styles.on]}>
-                <Text style={[styles.pageText, page === i && styles.onText]}>{title}</Text>
-              </Pressable>
-            ))}
+          <View style={styles.group}>
+            <Text style={styles.label}>{t("Ditahan bersama")}</Text>
+            <View style={styles.row}>
+              {SC_MODS.map((m) => {
+                const on = mods.includes(m);
+                return (
+                  <PressScale key={m} onPress={() => toggleMod(m)} style={[styles.mod, on && styles.on]} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
+                    <Text cap={CAP.dense} style={[styles.keyText, on && styles.onText]}>{SC_MOD_LABEL[m]}</Text>
+                  </PressScale>
+                );
+              })}
+            </View>
           </View>
-          <ScrollView
-            style={styles.keysBox}
-            contentContainerStyle={styles.keys}
-            nestedScrollEnabled
-            onLayout={(e) => setGridW(Math.floor(e.nativeEvent.layout.width))}
-          >
-            {!!keyW &&
-              pageKeys.map((k) => (
-                <PressScale key={k} onPress={() => setKey(k)} style={[styles.key, { width: keyW }, key === k && styles.on]}>
-                  <Text style={[styles.keyText, key === k && styles.onText]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
-                    {keyLabel(k)}
-                  </Text>
-                </PressScale>
-              ))}
-          </ScrollView>
 
-          <View style={styles.previewRow}>
-            <Text style={styles.previewLabel}>Pratinjau</Text>
-            <Animated.View key={ready ? comboLabel(draft) : "-"} entering={FadeIn.duration(160)} style={styles.previewBox}>
-              <Text style={[styles.preview, !ready && styles.previewEmpty]} numberOfLines={1}>
-                {ready ? comboLabel(draft) : "Pilih tombol utama"}
+          <View style={styles.group}>
+            <Text style={styles.label}>{t("Tombol pintasan")}</Text>
+            <SlideTabs
+              kind="tab"
+              scroll
+              items={SC_KEY_PAGES.map((_, i) => i)}
+              value={page}
+              onChange={setPage}
+              style={styles.pages}
+              tabStyle={styles.pageTab}
+              activeColor={COLORS.chip}
+              radius={12}
+              labelOf={pageTitle}
+              renderLabel={(i, on) => <Text cap={CAP.control} style={[styles.pageText, on && styles.pageTextOn]}>{pageTitle(i)}</Text>}
+            />
+            <ScrollView style={styles.keysBox} contentContainerStyle={styles.keys} nestedScrollEnabled onLayout={(e) => setGridW(Math.floor(e.nativeEvent.layout.width))}>
+              {!!keyW &&
+                pageKeys.map((k) => {
+                  const on = key === k;
+                  return (
+                    <PressScale key={k} onPress={() => setKey(k)} style={[styles.key, { width: keyW }, on && styles.on]} accessibilityRole="radio" accessibilityState={{ checked: on }}>
+                      <Text cap={CAP.dense} style={[styles.keyText, on && styles.onText]} numberOfLines={1}>
+                        {keyLabel(k)}
+                      </Text>
+                    </PressScale>
+                  );
+                })}
+            </ScrollView>
+          </View>
+
+          <View style={styles.preview} accessibilityLiveRegion="polite">
+            <SwapText id={combo} style={styles.previewTexts}>
+              <Text style={ready ? styles.combo : styles.comboEmpty} numberOfLines={1}>
+                {combo}
               </Text>
-            </Animated.View>
+            </SwapText>
+            <Button label={t("Coba di PC")} disabled={!ready} onPress={() => send(msg.combo(comboKeys(draft)))} />
           </View>
 
-          <View style={[styles.row, styles.actions]}>
-            {canDelete ? (
-              <PressScale onPress={visible ? onDelete : del} style={[styles.btn, styles.danger]}>
-                <Text style={[styles.btnText, styles.dangerText]}>Hapus</Text>
-              </PressScale>
-            ) : null}
-            <PressScale disabled={!ready} onPress={() => send(msg.combo(comboKeys(draft)))} style={[styles.btn, !ready && styles.off]}>
-              <Text style={styles.btnText}>Tes kirim</Text>
-            </PressScale>
-            <PressScale disabled={!ready} onPress={() => onSave(draft)} style={[styles.btn, styles.primary, !ready && styles.off]}>
-              <Text style={[styles.btnText, styles.primaryText]}>Simpan</Text>
-            </PressScale>
+          <View style={styles.row}>
+            {canDelete && <Button kind="danger" big label={t("Hapus")} onPress={visible ? onDelete : del} style={styles.flex} />}
+            <Button kind="primary" big label={t("Simpan")} disabled={!ready} onPress={() => onSave(draft)} style={styles.save} />
           </View>
-          <Text style={styles.note}>Tersimpan di HP dan di PC (agent baru), jadi kembali setelah instal ulang.</Text>
-        </MotionPanel>
+          <Text style={styles.note}>{t("Tersimpan di HP dan di PC, jadi kembali setelah aplikasi dipasang ulang.")}</Text>
+        </ScrollView>
       </KeyboardAvoidingView>
-    </MotionModal>
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  dim: { ...StyleSheet.absoluteFillObject },
-  sheetWrap: { flex: 1, justifyContent: "flex-end" },
-  sheet: { backgroundColor: COLORS.card, borderTopLeftRadius: 22, borderTopRightRadius: 22, borderTopWidth: 1, borderTopColor: COLORS.line, borderLeftWidth: 1, borderLeftColor: COLORS.line, borderRightWidth: 1, borderRightColor: COLORS.line, paddingHorizontal: 15, paddingTop: 9, gap: 6 },
-  grab: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: COLORS.line, marginBottom: 6 },
-  title: { color: COLORS.text, fontSize: 18, fontWeight: "800", marginBottom: 2 },
-  label: { color: COLORS.muted, fontSize: 11, fontWeight: "800", letterSpacing: 0.4, marginTop: 8, marginBottom: 2 },
-  input: { height: 42, backgroundColor: COLORS.chip, color: COLORS.text, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 0 },
-  row: { flexDirection: "row", gap: 6 },
-  mod: { flex: 1, height: 40, borderRadius: 10, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
-  modText: { color: COLORS.muted, fontWeight: "800" },
-  on: { backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.muted },
-  onText: { color: COLORS.text },
-  pages: { flexDirection: "row", gap: KEY_GAP },
-  pageTab: { flex: 1, minWidth: 0, height: 32, borderRadius: 8, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
-  pageText: { color: COLORS.muted, fontWeight: "800", fontSize: 11 },
+  shrink: { flexShrink: 1 },
+  content: { paddingHorizontal: 16, paddingTop: 8, gap: 20 },
+  group: { gap: 8 },
+  label: { color: COLORS.text, fontSize: 14, fontWeight: "500" },
+  input: { height: 48, backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.dim, color: COLORS.text, fontSize: 16, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 0 },
+  row: { flexDirection: "row", gap: 8 },
+  flex: { flex: 1 },
+  save: { flex: 2 },
+  mod: { flex: 1, height: 44, borderRadius: 12, backgroundColor: COLORS.card, alignItems: "center", justifyContent: "center" },
+  on: { backgroundColor: COLORS.fill },
+  onText: { color: COLORS.onFill, fontWeight: "700" },
+  pages: { flexDirection: "row", gap: 4 },
+  pageTab: { height: 44, paddingHorizontal: 14, alignItems: "center", justifyContent: "center" },
+  pageText: { color: COLORS.muted, fontSize: 14, fontWeight: "500" },
+  pageTextOn: { color: COLORS.text, fontWeight: "600" },
   keysBox: { height: KEYS_H, flexGrow: 0 },
-  keys: { flexDirection: "row", flexWrap: "wrap", gap: KEY_GAP, paddingTop: 4 },
-  key: { height: KEY_H, borderRadius: 8, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center", paddingHorizontal: 2 },
-  keyText: { color: COLORS.text, fontWeight: "700", fontSize: 13 },
-  previewRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 10 },
-  previewLabel: { color: COLORS.muted, fontSize: 11, fontWeight: "800", letterSpacing: 0.4 },
-  previewBox: { flex: 1, height: 40, borderRadius: 10, backgroundColor: COLORS.bg, borderWidth: StyleSheet.hairlineWidth, borderColor: COLORS.line, justifyContent: "center", paddingHorizontal: 12 },
-  preview: { color: COLORS.text, fontWeight: "800", fontSize: 15 },
-  previewEmpty: { color: COLORS.muted, fontWeight: "600", fontSize: 13 },
-  actions: { marginTop: 10 },
-  btn: { flex: 1, height: 44, borderRadius: 12, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
-  primary: { backgroundColor: COLORS.fill },
-  danger: { backgroundColor: COLORS.dangerBg },
-  dangerText: { color: COLORS.onDanger },
-  off: { opacity: 0.4 },
-  btnText: { color: COLORS.text, fontWeight: "800" },
-  primaryText: { color: COLORS.onFill },
-  note: { color: COLORS.muted, fontSize: 11, textAlign: "center", marginTop: 4 },
+  keys: { flexDirection: "row", flexWrap: "wrap", gap: KEY_GAP },
+  key: { height: KEY_H, borderRadius: 12, backgroundColor: COLORS.card, alignItems: "center", justifyContent: "center", paddingHorizontal: 2 },
+  keyText: { color: COLORS.text, fontWeight: "500", fontSize: 14 },
+  preview: { flexDirection: "row", alignItems: "center", gap: 12, padding: 8, paddingLeft: 16, borderRadius: 16, backgroundColor: COLORS.card },
+  previewTexts: { flex: 1, minWidth: 0 },
+  combo: { color: COLORS.text, fontWeight: "600", fontSize: 16 },
+  comboEmpty: { color: COLORS.muted, fontSize: 14 },
+  note: { color: COLORS.muted, fontSize: 12, lineHeight: 16, textAlign: "center" },
 });

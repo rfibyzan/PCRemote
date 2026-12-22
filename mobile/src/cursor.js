@@ -136,7 +136,9 @@ export function useCursor() {
     }
     const last = lastPx.current;
     if (p.visible !== last.visible) shown.value = p.visible ? 1 : 0;
-    if (p.visible && (Math.abs(p.x - last.x) >= 0.5 || Math.abs(p.y - last.y) >= 0.5)) {
+    // Not ">= 0.5": the first position is compared with NaN and must count as moved.
+    const same = Math.abs(p.x - last.x) < 0.5 && Math.abs(p.y - last.y) < 0.5;
+    if (p.visible && !same) {
       sx.value = p.x;
       sy.value = p.y;
       lastPx.current = p;

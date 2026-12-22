@@ -1,6 +1,6 @@
 // DashDataTest.cs: checks DashState.Parse and DashText/DashLayout. Console
 // program, run by launcher\build.bat and CI before PCRemote.exe is built:
-//   csc /nologo /noconfig /target:exe /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /out:DashDataTest.exe DashDataTest.cs DashData.cs DashClient.cs
+//   csc /nologo /noconfig /target:exe /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /out:DashDataTest.exe DashDataTest.cs DashData.cs DashClient.cs DashLang.cs
 // Prints "DashDataTest: ok" and exits 0 when all cases pass.
 
 using System;
@@ -42,6 +42,7 @@ namespace PCRemote
 
         private static int Main()
         {
+            DashLang.Use("id"); // not the language saved on this PC
             Check(DashClient.Classify(200, "application/json", Full) == DashProbe.Native, "Classify native");
             Check(DashClient.Classify(200, "text/html", "<!doctype html>") == DashProbe.OldAgent, "Classify html");
             Check(DashClient.Classify(404, "", "") == DashProbe.OldAgent, "Classify 404");
@@ -53,6 +54,8 @@ namespace PCRemote
             Check(err != null && (string)err["error"] == "x", "ParseReply 409 keeps error");
             Check(DashClient.ParseReply(403, "Forbidden") == null, "ParseReply 403 text");
             Check(DashClient.ParseReply(0, "{\"ok\":true}") == null, "ParseReply status 0");
+
+            Eq(DashText.Unbroken("Wi-Fi · 12 menit · Android 14"), "Wi-Fi\u00a0· 12\u00a0menit\u00a0· Android\u00a014", "Unbroken");
 
             Check(DashState.Parse(null) == null, "Parse(null)");
             Check(DashState.Parse("") == null, "Parse(empty)");

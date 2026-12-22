@@ -1,22 +1,25 @@
-/** Scroll direction/speed preference + the Bar scroll strip.
+/** Scroll direction/speed preference + the scroll rail on the viewer's edge.
  *
- * One preference (pcremote.scroll, SecureStore) drives BOTH the Bar strip and
+ * One preference (pcremote.scroll, SecureStore) drives BOTH the rail and
  * two-finger scroll on the touchpad. Default = natural (content follows the
  * finger, like a phone); "Terbalik" = old mouse-wheel feel.
  *
- * BarScroll keeps its own state (thumb, notch pill) so a drag never
+ * The rail keeps its own state (thumb, notch pill) so a drag never
  * re-renders the whole ViewerPanel.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Vibration, View } from "react-native";
-import Text from "./AppText";
-import Reanimated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import { StyleSheet, Vibration, View } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import Text, { CAP } from "./AppText";
+import Reanimated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import * as SecureStore from "expo-secure-store";
-import { COLORS } from "./components";
+import { COLORS } from "./theme";
+import { useT } from "./i18n";
+import { MOTION, PressScale, move } from "./motion";
 import { STORE_SCROLL, msg } from "./protocol";
 import { send } from "./connection";
 import { registerSetting, settingChanged } from "./settingsync";
-import { FLING_MIN, SPEEDS, clampThumb, flingStep, makeNotchCounter, normScroll, wheelFromSwipe } from "./scrollmath";
+import { FLING_MIN, clampThumb, flingStep, makeNotchCounter, normScroll, wheelFromSwipe } from "./scrollmath";
 
 // ---- preference store -------------------------------------------------------
 let pref = normScroll(null);
@@ -85,7 +88,7 @@ export function sendSwipeScroll(dx, dy, gain = 1) {
 // ---- Bar strip ----------------------------------------------------------------
 const BAR_GAIN = 5; // wheel units per px at speed 1 (same feel as before)
 const THUMB_H = 56;
-const BTN_STEP = 240; // ▲ / ▼ = two notches, always page up / page down
+const BTN_STEP = 240; // the end buttons = two notches, always page up / page down
 
 /** Drag-to-wheel on a track: notches while dragging, fling after release. */
 function useWheelDrag() {
@@ -155,7 +158,7 @@ function useWheelDrag() {
   function onEnd() {
     const st = drag.current;
     drag.current = null;
-    thumbY.value = withSpring(0, { damping: 14, stiffness: 180 });
+    thumbY.value = withTiming(0, move(MOTION.settleMs));
     if (!st || Date.now() - st.t > 80 || Math.abs(st.v) < FLING_MIN) return;
     let v = st.v;
     stopFling();
@@ -178,14 +181,16 @@ function useWheelDrag() {
 export const RAIL_ZONE = 26;
 export const RAIL_W = 44;
 const RAIL_HIDE_MS = 1500;
+const SCROLL_ACTIONS = [{ name: "increment" }, { name: "decrement" }];
 
 /**
  * Scroll rail on the viewer's right edge, always there (no menu trip).
- * Idle it is a thin handle; touching it opens the full rail (▲, drag track,
- * ▼) until it has been left alone for a moment. Dragging scrolls the PC
+ * Idle it is a thin handle; touching it opens the full rail (up, drag track,
+ * down) until it has been left alone for a moment. Dragging scrolls the PC
  * like the old left bar: notches while moving, a fling after release.
  */
 export function EdgeRail({ style }) {
+  const t = useT();
   useScrollPref(); // load early; reads use getScrollPref()
   const w = useWheelDrag();
   const [open, setOpen] = useState(false);
@@ -212,9 +217,9 @@ export function EdgeRail({ style }) {
     <View style={[styles.railZone, { width: open ? RAIL_W : RAIL_ZONE }, style]} pointerEvents="box-none">
       <View style={[styles.rail, open && styles.railOpen]}>
         {open && (
-          <Pressable onPress={() => step(BTN_STEP)} style={styles.railBtn} accessibilityLabel="Scroll ke atas">
-            <Text style={styles.btnText}>▲</Text>
-          </Pressable>
+          <PressScale onPress={() => step(BTN_STEP)} style={styles.railBtn} accessibilityLabel={t("Gulir ke atas")}>
+            <MaterialCommunityIcons name="chevron-up" size={24} color={COLORS.text} />
+          </PressScale>
         )}
         <View
           style={styles.railTrack}
@@ -232,85 +237,38 @@ export function EdgeRail({ style }) {
             w.onEnd();
             letGo();
           }}
-          accessibilityLabel="Rel scroll, geser naik atau turun"
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={t("Gulir layar PC")}
+          accessibilityActions={SCROLL_ACTIONS}
+          onAccessibilityAction={(e) => step(e.nativeEvent.actionName === "increment" ? BTN_STEP : -BTN_STEP)}
         >
           <Reanimated.View style={[open ? styles.railThumb : styles.railIdle, w.thumbStyle]} pointerEvents="none" />
         </View>
         {open && (
-          <Pressable onPress={() => step(-BTN_STEP)} style={styles.railBtn} accessibilityLabel="Scroll ke bawah">
-            <Text style={styles.btnText}>▼</Text>
-          </Pressable>
+          <PressScale onPress={() => step(-BTN_STEP)} style={styles.railBtn} accessibilityLabel={t("Gulir ke bawah")}>
+            <MaterialCommunityIcons name="chevron-down" size={24} color={COLORS.text} />
+          </PressScale>
         )}
       </View>
       {w.pill !== 0 && (
         <View style={styles.railPill} pointerEvents="none">
-          <Text style={styles.pillText}>
-            {down ? "↓" : "↑"} {Math.abs(w.pill)}
-          </Text>
+          <MaterialCommunityIcons name={down ? "arrow-down" : "arrow-up"} size={16} color={COLORS.text} />
+          <Text cap={CAP.dense} style={styles.pillText}>{Math.abs(w.pill)}</Text>
         </View>
       )}
     </View>
   );
 }
 
-// ---- settings (inside the ⚙ stream popover) ---------------------------------
-export function ScrollSettings() {
-  const p = useScrollPref();
-  return (
-    <View style={styles.set}>
-      <Text style={styles.setHead}>SCROLL (BAR & 2 JARI)</Text>
-      <View style={styles.setRow}>
-        <Text style={styles.setLabel}>Arah</Text>
-        <View style={styles.seg}>
-          {[
-            ["Natural", true],
-            ["Terbalik", false],
-          ].map(([label, nat]) => (
-            <Pressable key={label} onPress={() => setScrollPref({ natural: nat })} style={[styles.segBtn, p.natural === nat && styles.segOn]} hitSlop={3}>
-              <Text style={[styles.segText, p.natural === nat && styles.segTextOn]}>{label}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-      <Text style={styles.setNote}>
-        {p.natural ? "Geser ke atas = isi naik (seperti HP)" : "Geser ke atas = halaman naik (seperti roda mouse)"}
-      </Text>
-      <View style={styles.setRow}>
-        <Text style={styles.setLabel}>Kecepatan</Text>
-        <View style={styles.speedRow}>
-          {SPEEDS.map((s, i) => (
-            <Pressable key={s} onPress={() => setScrollPref({ speed: i })} style={[styles.speedBtn, i <= p.speed && styles.speedOn]} hitSlop={3} accessibilityLabel={`Kecepatan ${s}x`} />
-          ))}
-        </View>
-        <Text style={styles.speedText}>{SPEEDS[p.speed]}x</Text>
-      </View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   railZone: { position: "absolute", right: 0, top: 8, bottom: 8, alignItems: "flex-end" },
-  rail: { flex: 1, width: RAIL_ZONE, alignItems: "center", borderRadius: 16 },
-  railOpen: { width: RAIL_W - 4, marginRight: 2, padding: 3, backgroundColor: "rgba(9,9,11,0.82)", borderWidth: 1, borderColor: COLORS.line },
-  railBtn: { width: 34, height: 40, borderRadius: 10, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
-  btnText: { color: COLORS.text, fontWeight: "800", fontSize: 14 },
+  rail: { flex: 1, width: RAIL_ZONE, alignItems: "center", borderRadius: 12 },
+  railOpen: { width: RAIL_W, backgroundColor: COLORS.card },
+  railBtn: { width: RAIL_W, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   railTrack: { flex: 1, alignSelf: "stretch", marginVertical: 4, alignItems: "center", justifyContent: "center" },
   railIdle: { width: 5, height: 72, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.32)" },
   railThumb: { width: 26, height: THUMB_H, borderRadius: 13, backgroundColor: COLORS.text },
-  railPill: { position: "absolute", right: RAIL_W + 6, top: "45%", backgroundColor: "rgba(9,9,11,0.9)", borderRadius: 999, paddingVertical: 5, paddingHorizontal: 11 },
-  pillText: { color: COLORS.text, fontSize: 13, fontWeight: "800" },
-  set: { marginTop: 6, backgroundColor: COLORS.card, borderRadius: 12, padding: 10, gap: 6, borderWidth: 1, borderColor: COLORS.line },
-  setHead: { color: COLORS.muted, fontSize: 10, fontWeight: "800", letterSpacing: 0.5 },
-  setRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  setLabel: { color: COLORS.text, fontSize: 12, fontWeight: "800", width: 72 },
-  seg: { flex: 1, flexDirection: "row", backgroundColor: COLORS.chip, borderRadius: 10, padding: 2 },
-  segBtn: { flex: 1, paddingVertical: 7, borderRadius: 8, alignItems: "center" },
-  segOn: { backgroundColor: COLORS.bg },
-  segText: { color: COLORS.muted, fontSize: 12, fontWeight: "800" },
-  segTextOn: { color: COLORS.text },
-  setNote: { color: COLORS.muted, fontSize: 10, marginLeft: 80 },
-  speedRow: { flex: 1, flexDirection: "row", gap: 4 },
-  speedBtn: { flex: 1, height: 18, borderRadius: 5, backgroundColor: COLORS.chip },
-  speedOn: { backgroundColor: COLORS.text },
-  speedText: { color: COLORS.muted, fontSize: 11, fontWeight: "800", width: 32, textAlign: "right" },
+  railPill: { position: "absolute", right: RAIL_W + 6, top: "45%", flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: COLORS.card, borderRadius: 12, paddingVertical: 6, paddingHorizontal: 12 },
+  pillText: { color: COLORS.text, fontSize: 14, fontWeight: "600", fontVariant: ["tabular-nums"] },
 });

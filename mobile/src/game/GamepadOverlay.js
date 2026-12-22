@@ -12,7 +12,8 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Vibration, View } from "react-native";
-import Text from "../AppText";
+import Text, { CAP } from "../AppText";
+import { useT } from "../i18n";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { CONTROL_DEFS, CONTROL_IDS, controlBox, controlOpacity, moveControl } from "./layout";
 import { TouchRouter } from "./router";
@@ -23,7 +24,7 @@ const RING = "rgba(255,255,255,0.55)";
 const FILL = "rgba(14,18,28,0.55)";
 const FILL_ON = "rgba(255,255,255,0.38)";
 const TEXT = "rgba(255,255,255,0.92)";
-const ACCENT = "#7dd3fc";
+const ACCENT = "#fafafa";
 
 function pressedOpacity(base, on) {
   return on ? Math.min(1, base + 0.3) : base;
@@ -56,7 +57,7 @@ function StickView({ box, def, vis }) {
           clicked && styles.knobClicked,
         ]}
       >
-        <Text style={[styles.knobText, { fontSize: Math.max(10, k * 0.26) }]}>{def.side === "left" ? "L" : "R"}</Text>
+        <Text cap={1} style={[styles.knobText, { fontSize: Math.max(12, k * 0.26) }]}>{def.side === "left" ? "L" : "R"}</Text>
       </View>
     </View>
   );
@@ -68,21 +69,21 @@ function DpadView({ box, vis }) {
   const len = Math.round((s - arm) / 2);
   const p = vis.pressed;
   const armStyle = (on) => [styles.dArm, on && styles.dArmOn];
-  const glyph = { fontSize: Math.max(10, arm * 0.36) };
+  const glyph = { fontSize: Math.max(12, arm * 0.36) };
   return (
     <View style={{ width: s, height: s }}>
       <View style={[styles.dCenter, { left: len, top: len, width: arm, height: arm }]} />
       <View style={[armStyle(p.up), styles.dTop, { left: len, top: 0, width: arm, height: len + 2 }]}>
-        <Text style={[styles.dGlyph, glyph]}>▲</Text>
+        <Text cap={1} style={[styles.dGlyph, glyph]}>▲</Text>
       </View>
       <View style={[armStyle(p.down), styles.dBottom, { left: len, bottom: 0, width: arm, height: len + 2 }]}>
-        <Text style={[styles.dGlyph, glyph]}>▼</Text>
+        <Text cap={1} style={[styles.dGlyph, glyph]}>▼</Text>
       </View>
       <View style={[armStyle(p.left), styles.dLeft, { left: 0, top: len, width: len + 2, height: arm }]}>
-        <Text style={[styles.dGlyph, glyph]}>◀</Text>
+        <Text cap={1} style={[styles.dGlyph, glyph]}>◀</Text>
       </View>
       <View style={[armStyle(p.right), styles.dRight, { right: 0, top: len, width: len + 2, height: arm }]}>
-        <Text style={[styles.dGlyph, glyph]}>▶</Text>
+        <Text cap={1} style={[styles.dGlyph, glyph]}>▶</Text>
       </View>
     </View>
   );
@@ -107,7 +108,7 @@ function FaceView({ box, vis }) {
               on && { backgroundColor: c },
             ]}
           >
-            <Text style={[styles.faceText, { fontSize: b * 0.44, color: on ? "#0b1220" : c }]}>{n.toUpperCase()}</Text>
+            <Text cap={1} style={[styles.faceText, { fontSize: b * 0.44, color: on ? "#0b1220" : c }]}>{n.toUpperCase()}</Text>
           </View>
         );
       })}
@@ -127,7 +128,7 @@ function BumperView({ box, def, vis }) {
         on && styles.on,
       ]}
     >
-      <Text style={[styles.label, { fontSize: box.h * 0.42 }]}>{def.label}</Text>
+      <Text cap={1} style={[styles.label, { fontSize: box.h * 0.42 }]}>{def.label}</Text>
     </View>
   );
 }
@@ -138,7 +139,7 @@ function TriggerView({ box, def, vis }) {
   return (
     <View style={[styles.trigger, { width: box.w, height: box.h, borderTopLeftRadius: r, borderTopRightRadius: r }]}>
       <View style={[styles.triggerFill, { height: `${Math.round(v * 100)}%` }]} />
-      <Text style={[styles.label, { fontSize: box.h * 0.34 }]}>{def.label}</Text>
+      <Text cap={1} style={[styles.label, { fontSize: box.h * 0.34 }]}>{def.label}</Text>
     </View>
   );
 }
@@ -150,7 +151,7 @@ function SmallView({ box, def, vis }) {
   if (def.icon === "guide") content = <MaterialCommunityIcons name="microsoft-xbox" size={s * 0.62} color={on ? "#0b1220" : TEXT} />;
   else if (def.icon === "back") content = <MaterialCommunityIcons name="checkbox-multiple-blank-outline" size={s * 0.46} color={on ? "#0b1220" : TEXT} />;
   else if (def.icon === "start") content = <MaterialCommunityIcons name="menu" size={s * 0.5} color={on ? "#0b1220" : TEXT} />;
-  else content = <Text style={[styles.label, { fontSize: s * 0.32, color: on ? "#0b1220" : TEXT }]}>{def.label}</Text>;
+  else content = <Text cap={1} style={[styles.label, { fontSize: s * 0.32, color: on ? "#0b1220" : TEXT }]}>{def.label}</Text>;
   return (
     <View style={[styles.small, { width: s, height: s, borderRadius: s / 2 }, def.icon === "guide" && styles.guide, on && styles.smallOn]}>
       {content}
@@ -170,6 +171,7 @@ const EMPTY_VIS = { pressed: {}, knobs: {}, origins: {}, triggers: {} };
  *  onHeld(): called after any pad change so the screen can flush buttons now.
  */
 export default function GamepadOverlay({ layout, pad, editMode, selected, onSelect, onLayoutChange, onPadChange }) {
+  const t = useT();
   const [size, setSize] = useState({ W: 0, H: 0 });
   const sizeRef = useRef(size);
   const originRef = useRef({ x: 0, y: 0 });
@@ -349,7 +351,7 @@ export default function GamepadOverlay({ layout, pad, editMode, selected, onSele
               </View>
               {editMode && (
                 <View style={[styles.editFrame, selected === id && styles.editFrameSel]}>
-                  {selected === id && <Text style={styles.editTag}>{def.label}</Text>}
+                  {selected === id && <Text cap={CAP.dense} style={styles.editTag}>{t(def.label)}</Text>}
                 </View>
               )}
             </View>
@@ -405,17 +407,17 @@ const styles = StyleSheet.create({
     margin: -6,
     borderWidth: 1.5,
     borderStyle: "dashed",
-    borderColor: "rgba(125,211,252,0.6)",
+    borderColor: "rgba(255,255,255,0.55)",
     borderRadius: 10,
   },
-  editFrameSel: { borderColor: ACCENT, borderWidth: 2.5, borderStyle: "solid", backgroundColor: "rgba(125,211,252,0.12)" },
+  editFrameSel: { borderColor: ACCENT, borderWidth: 2.5, borderStyle: "solid", backgroundColor: "rgba(255,255,255,0.12)" },
   editTag: {
     position: "absolute",
     top: -22,
     alignSelf: "center",
     color: "#0b1220",
     backgroundColor: ACCENT,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "800",
     paddingHorizontal: 6,
     paddingVertical: 2,

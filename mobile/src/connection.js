@@ -12,6 +12,8 @@ import * as SecureStore from "expo-secure-store";
 import React from "react";
 import { AppState } from "react-native";
 import { createConnLog, formatLog } from "./connlog";
+import { tr } from "./i18n";
+import { linkName } from "./statusview";
 import { getDeviceInfo } from "./deviceinfo";
 import { newestAnnounce, parseRecent, removeRecent, upsertRecent } from "./recent";
 import {
@@ -22,7 +24,9 @@ import {
   lanCandidates,
   linkForUrl,
   openTimeoutFor,
+  probeTimeoutFor,
   shouldRediscover,
+  tabsStay,
   tailscaleCandidates,
 } from "./reconnectmath";
 import { parseVideoPacket } from "./videoproto";
@@ -95,6 +99,9 @@ const state = {
   _connectGen: 0,
   _lastPongAt: 0,
   _pongMiss: 0,
+  _away: false, // app in the background: no pictures wanted
+  _probeAt: 0,
+  _probeTimer: null,
   // Latency (latency.js): send times of unanswered pings + smoothed ms.
   _pingQueue: [],
   _rttTimer: null,
@@ -213,7 +220,7 @@ export async function clearPairing() {
   state.lastHosts = [];
   state.hello = null;
   disconnect();
-  log("Log out dari PC (kode dihapus dari HP ini)", "warn");
+  log(tr("Keluar dari PC, kodenya dihapus dari HP ini."), "warn");
   emit({ t: "code", code: "" });
 }
 
@@ -266,7 +273,12 @@ export function send(obj) {
 /** Subscribe to screen JPEG frames. Only one screen consumer at a time. */
 export function setScreenHandler(fn) {
   state.screenHandler = fn || null;
-  if (state.ws && state.connected) send(msg.screen(Boolean(state.screenHandler)));
+  if (state.ws && state.connected) send(msg.screen(Boolean(state.screenHandler) && !state._away));
+}
+
+/** App in the background: nobody sees the pictures, so nobody asks for them. */
+export function isAway() {
+  return state._away;
 }
 
 /**
@@ -289,7 +301,7 @@ function handleTextMessage(raw) {
   }
   if (m.t === "hello") {
     state.hello = m;
-    if (state.screenHandler) send(msg.screen(true));
+    if (state.screenHandler && !state._away) send(msg.screen(true));
     emit({ t: "hello", hello: m });
     return;
   }
@@ -297,6 +309,9 @@ function handleTextMessage(raw) {
     const now = Date.now();
     state._lastPongAt = now;
     state._pongMiss = 0;
+    // Old agents do not echo the send time: any pong counts for them.
+    if (!Number.isFinite(m.c) || m.c >= state._probeAt) stopProbe();
+    if (state.connected && state.status === "reconnecting") setStatus("connected", tr("PC menjawab lagi."), "connected");
     const sample = rttFromPong(state._pingQueue, m, now);
     const rtt = smoothRtt(state.rtt, sample);
     if (rtt !== state.rtt) {
@@ -378,13 +393,13 @@ export function connect(url, opts = {}) {
   state.link = detectLink(url);
   state.attempts = opts.attempt || 0;
   const gen = ++state._connectGen;
-  setStatus("connecting", `Menghubungkan via ${state.link} (${shortHost(url)})…`, "ws-connecting");
+  setStatus("connecting", tr("Menghubungkan lewat {link} ({host})", { link: linkName(state.link) || state.link, host: shortHost(url) }), "ws-connecting");
   emit({ t: "progress", ...getStatus() });
   let ws;
   try {
     ws = new WebSocket(url);
   } catch (e) {
-    state.lastError = `gagal-buka-socket: ${String(e?.message || e)}`;
+    state.lastError = tr("Sambungan gagal dibuka: {error}", { error: String(e?.message || e) });
     setStatus("unreachable", state.lastError, "ws-connecting");
     scheduleReconnect("open-failed");
     return;
@@ -396,6 +411,69 @@ export function connect(url, opts = {}) {
   }
   state.ws = ws;
   attachSocket(ws, url, gen, false);
+}
+
+/** Forget the current socket (it closed, or was found dead). */
+function clearLink() {
+  state.ws = null;
+  state.connected = false;
+  state.hello = null;
+  if (state._authTimer) {
+    clearTimeout(state._authTimer);
+    state._authTimer = null;
+  }
+}
+
+/** The PC stopped answering on an open socket. Android's close() waits for
+ * the PC's goodbye (up to a minute on a dead link), so the socket is dropped
+ * here and its late close event ignored; the search starts at once. */
+function dropDeadLink(why) {
+  const ws = state.ws;
+  if (!ws) return;
+  state._connectGen += 1;
+  clearLink();
+  try {
+    ws.close();
+  } catch {
+    // already gone
+  }
+  state.lastError = why;
+  emit({ t: "stalled" });
+  emit({ t: "close", reason: why });
+  setStatus("reconnecting", tr("Sambungan terputus ({reason}). Menyambung ulang.", { reason: why }), "ws-connecting");
+  resumeConnect();
+}
+
+function stopProbe() {
+  if (state._probeTimer) clearTimeout(state._probeTimer);
+  state._probeTimer = null;
+}
+
+/** Back in the app: ask the PC for one answer now instead of trusting a
+ * socket that may have died while timers were paused. */
+function probeLink() {
+  stopProbe();
+  // A check from before the pause would fire now and raise a false alarm.
+  if (state._pongTimer) clearTimeout(state._pongTimer);
+  state._pongTimer = null;
+  state._pongMiss = 0;
+  state._probeAt = Date.now();
+  state._lastPongAt = state._probeAt;
+  sendPing();
+  state._probeTimer = setTimeout(() => {
+    state._probeTimer = null;
+    if (state.connected && !state._manualClose) dropDeadLink(tr("PC tidak menjawab"));
+  }, probeTimeoutFor(state.link));
+}
+
+/** Pictures stop while the app is in the background (data, battery, and a
+ * backlog to work through on return). Sound goes on, like any player. */
+function setAway(away) {
+  if (state._away === away) return;
+  if (away && state.screenHandler) send(msg.screen(false));
+  state._away = away;
+  if (!away && state.screenHandler) send(msg.screen(true));
+  emit({ t: "away", on: away });
 }
 
 /** Wire a socket into the shared connection: auth on open, frames to
@@ -418,19 +496,19 @@ function attachSocket(ws, url, gen, alreadyOpen) {
         } catch {
           // already closing
         }
-        state.lastError = "auth-timeout: PC tidak menjawab auth dalam 8 detik (kode salah / PC sibuk)";
+        state.lastError = tr("PC tidak menjawab kode dalam 8 detik. Kodenya salah atau PC sedang sibuk.");
         setStatus("unreachable", state.lastError, "auth");
         scheduleReconnect("auth-timeout");
       }
     }, AUTH_TIMEOUT_MS);
-    setProgress("auth", "Socket terbuka, mengirim auth…");
+    setProgress("auth", tr("Tersambung, mengirim kode."));
     // Auth must bypass send()'s connected-guard: hello (which sets
     // connected) only arrives AFTER auth. Using send() here deadlocks
     // pairing — the socket always closes via the auth timeout.
     try {
       ws.send(JSON.stringify(msg.auth(state.code, state.device || undefined)));
     } catch (e) {
-      state.lastError = `gagal-kirim-auth: ${String(e?.message || e)}`;
+      state.lastError = tr("Kode gagal dikirim: {error}", { error: String(e?.message || e) });
     }
   };
   ws.onmessage = (event) => {
@@ -457,33 +535,27 @@ function attachSocket(ws, url, gen, alreadyOpen) {
     if (gen !== state._connectGen) return;
     const wasUs = state.ws === ws;
     if (wasUs) {
-      state.ws = null;
-      state.connected = false;
-      state.hello = null;
-      if (state._authTimer) {
-        clearTimeout(state._authTimer);
-        state._authTimer = null;
-      }
+      clearLink();
       if (!opened && !state.kicked && !state._manualClose) {
         // Never opened: this address is dead from here (other network,
         // PC asleep, tunnel gone). Search again right away.
-        state.lastError = `tidak-terjangkau: ${shortHost(url)} tidak bisa dibuka (code=${ev?.code ?? "?"})`;
-        setStatus("unreachable", `PC tidak terjangkau di ${shortHost(url)}. Mencari ulang alamat PC…`, "ws-connecting");
+        state.lastError = tr("{host} tidak bisa dibuka (kode {code})", { host: shortHost(url), code: ev?.code ?? "?" });
+        setStatus("unreachable", tr("PC tidak terjangkau di {host}. Mencari alamat baru.", { host: shortHost(url) }), "ws-connecting");
         log(state.lastError, "warn");
         scheduleReconnect("unreachable");
         return;
       }
       const reason = ev?.reason || ev?.code ? `code=${ev?.code}` : "closed";
-      state.lastError = `socket-tutup (${reason})`;
+      state.lastError = tr("Sambungan ditutup ({reason})", { reason });
       emit({ t: "close", reason });
       if (state.kicked) {
         // The PC disconnected us on purpose: wait for the user.
       } else if (state._manualClose) {
-        setStatus("idle", "Terputus (manual).", "idle");
+        setStatus("idle", tr("Diputus dari HP ini."), "idle");
       } else {
         setStatus(
           "reconnecting",
-          `Terputus (${reason}). Mencoba lagi ${state.attempts + 1}/${MAX_RETRIES}…`,
+          tr("Sambungan terputus ({reason}). Menyambung ulang.", { reason }),
           "ws-connecting",
         );
         scheduleReconnect(reason);
@@ -506,9 +578,9 @@ function attachSocket(ws, url, gen, alreadyOpen) {
       } catch {
         // already closing
       }
-      state.lastError = `tidak-terjangkau: ${shortHost(url)} tidak terbuka dalam ${Math.round(openMs / 1000)} dtk`;
+      state.lastError = tr("{host} tidak terbuka dalam {s} detik", { host: shortHost(url), s: Math.round(openMs / 1000) });
       log(state.lastError, "warn");
-      setStatus("unreachable", `PC tidak terjangkau di ${shortHost(url)}. Mencari ulang alamat PC…`, "ws-connecting");
+      setStatus("unreachable", tr("PC tidak terjangkau di {host}. Mencari alamat baru.", { host: shortHost(url) }), "ws-connecting");
       scheduleReconnect("unreachable");
     }
   }, openMs);
@@ -548,7 +620,7 @@ async function tryLanHandover(why) {
   const opts = { hello: state.hello, lastHosts: state.lastHosts, defaultPort: DEFAULT_PORT };
   // Home Wi-Fi first. From the tunnel, Tailscale comes next: a fixed address
   // that does not depend on Cloudflare.
-  const stages = [["Wi-Fi rumah", lanCandidates(opts)]];
+  const stages = [["Wi-Fi", lanCandidates(opts)]];
   if (from === "remote") stages.push(["Tailscale", tailscaleCandidates(opts)]);
   if (!stages.some(([, c]) => c.length)) return;
   const fromName = from === "remote" ? "tunnel" : "Tailscale";
@@ -571,7 +643,7 @@ async function tryLanHandover(why) {
     if (!http) return; // stay quietly where we are
     if (!state.connected || state._connectGen !== gen || state.url !== fromUrl) return;
     const lanUrl = httpToWs(http);
-    log(`${label} terdeteksi (${shortHost(lanUrl)}${why === "resume" ? ", app aktif lagi" : ""}), pindah dari ${fromName}…`);
+    log(tr("{to} terdeteksi ({host}), pindah dari {from}.", { to: label, host: shortHost(lanUrl), from: fromName }));
     const { ws, hello } = await openAuthed(lanUrl, 6000);
     if (!state.connected || state._connectGen !== gen || state.url !== fromUrl) {
       try {
@@ -583,7 +655,7 @@ async function tryLanHandover(why) {
     }
     adoptSocket(ws, lanUrl, hello);
   } catch (e) {
-    log(`Pindah ke ${label || "jalur lain"} batal: ${String(e?.message || e)} — tetap via ${fromName}.`, "warn");
+    log(tr("Pindah jalur batal, tetap lewat {from}: {error}", { from: fromName, error: String(e?.message || e) }), "warn");
   } finally {
     state._handover = false;
   }
@@ -636,10 +708,10 @@ function openAuthed(url, ms) {
         ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
         resolve({ ws, hello: m });
       } else if (m.t === "error") {
-        fail(`PC menolak: ${m.m || "error"}`);
+        fail(tr("Ditolak PC: {error}", { error: m.m || "error" }));
       }
     };
-    ws.onclose = () => fail("socket tertutup");
+    ws.onclose = () => fail(tr("Sambungan ke PC terputus."));
     ws.onerror = () => {};
   });
 }
@@ -664,7 +736,7 @@ function adoptSocket(ws, url, hello) {
   } catch {
     // already gone
   }
-  log(`Pindah ke ${state.link === "tailscale" ? "Tailscale" : "Wi-Fi"} ${shortHost(url)} selesai.`, "ok");
+  log(tr("Sudah pindah ke {to} ({host}).", { to: state.link === "tailscale" ? "Tailscale" : "Wi-Fi", host: shortHost(url) }), "ok");
   handleTextMessage(JSON.stringify(hello));
 }
 
@@ -702,16 +774,9 @@ function startPing() {
         if (Date.now() - state._lastPongAt > 20000) {
           state._pongMiss += 1;
           if (state._pongMiss >= 2) {
-            state.lastError = "stalled: tidak ada pong 2x (koneksi setengah-mati)";
-            setStatus("reconnecting", `${state.lastError}. Menyambung ulang…`, "ws-connecting");
-            emit({ t: "stalled" });
-            try {
-              state.ws?.close();
-            } catch {
-              // will reconnect via onclose
-            }
+            dropDeadLink(tr("PC tidak menjawab"));
           } else {
-            setStatus("reconnecting", "Tidak ada pong, menunggu sekali lagi…", "ws-connecting");
+            setStatus("reconnecting", tr("PC belum menjawab, menunggu sekali lagi."), "ws-connecting");
           }
         }
       }, 5000);
@@ -720,6 +785,7 @@ function startPing() {
 }
 
 function stopPing() {
+  stopProbe();
   if (state._pingTimer) {
     clearInterval(state._pingTimer);
     state._pingTimer = null;
@@ -749,13 +815,11 @@ function scheduleReconnect(reason) {
   const tries = (state._reTries = (state._reTries || 0) + 1);
   state.attempts = tries;
   const delay = backoffDelay(tries);
-  const label = tries > MAX_RETRIES ? `percobaan ${tries}` : `${tries}/${MAX_RETRIES}`;
-  if (tries > MAX_RETRIES && tries === MAX_RETRIES + 1) {
-    const hint = /1006/.test(String(reason || state.lastError)) ? " 1006 biasanya = tunnel restart / agent mati / beda jaringan." : "";
-    log(`Sudah ${MAX_RETRIES}x gagal (${reason || state.lastError}).${hint} Terus mencoba tiap 15 dtk. Cek PCRemote.exe di PC.`, "error");
+  if (tries === MAX_RETRIES + 1) {
+    log(tr("Sudah {n} kali gagal ({reason}). Tetap dicoba tiap 15 detik. Periksa PC Remote di PC.", { n: MAX_RETRIES, reason: reason || state.lastError }), "error");
   }
   if (shouldRediscover({ tries, reason, hasCode: !!state.code })) {
-    setStatus("reconnecting", `Mencoba lagi ${label} — mencari ulang alamat PC…`, "polling-announce");
+    setStatus("reconnecting", tr("Percobaan {n}: mencari alamat PC.", { n: tries }), "polling-announce");
     // A dead address searches again at once; the periodic safety-net
     // rediscovery keeps the backoff.
     const dead = reason === "unreachable" || reason === "open-failed";
@@ -766,7 +830,7 @@ function scheduleReconnect(reason) {
     }, wait);
     return;
   }
-  setStatus("reconnecting", `Mencoba lagi ${label} dalam ${Math.round(delay / 1000)} dtk (${reason || state.lastError})…`, "ws-connecting");
+  setStatus("reconnecting", tr("Percobaan {n} dalam {s} detik ({reason}).", { n: tries, s: Math.round(delay / 1000), reason: reason || state.lastError }), "ws-connecting");
   state._reTimer = setTimeout(() => {
     state._reTimer = null;
     if (!state._manualClose && !state.kicked && !state.connected && state.url) {
@@ -784,9 +848,9 @@ async function rediscoverAndConnect(tries) {
   try {
     const fresh = await findPC(() => {}, { quiet: true });
     if (fresh) next = fresh;
-    if (fresh && fresh !== state.url) log(`Alamat baru ditemukan: ${shortHost(fresh)}`, "ok");
+    if (fresh && fresh !== state.url) log(tr("Alamat baru ditemukan: {host}", { host: shortHost(fresh) }), "ok");
   } catch (e) {
-    log(`Cari ulang gagal: ${String(e?.message || e)}`, "warn");
+    log(tr("Pencarian ulang gagal: {error}", { error: String(e?.message || e) }), "warn");
   } finally {
     state._finding = false;
   }
@@ -839,7 +903,7 @@ addListener((event) => {
     state.attempts = 0;
     state.connected = true;
     state.lastError = "";
-    setStatus("connected", `Terhubung ke ${event.hello?.name || "PC"} via ${state.link || "wifi"} (${shortHost(state.url)}).`, "connected");
+    setStatus("connected", tr("Tersambung ke {name} lewat {link} ({host}).", { name: event.hello?.name || "PC", link: linkName(state.link) || "Wi-Fi", host: shortHost(state.url) }), "connected");
     rememberHost(state.url).then(() => {
       state.recent = upsertRecent(state.recent, {
         code: state.code,
@@ -854,9 +918,9 @@ addListener((event) => {
   }
   if (event.t === "kicked") {
     state.kicked = true;
-    state.lastError = String(event.m || "Diputus dari PC");
+    state.lastError = String(event.m || "") || tr("Diputus dari dashboard PC.");
     disconnect(true);
-    setStatus("kicked", "Diputus dari dashboard PC. Tekan Connect untuk menyambung lagi.", "idle");
+    setStatus("kicked", tr("Diputus dari dashboard PC."), "idle");
   }
   if (event.t === "error") {
     const m = String(event.m || "");
@@ -871,11 +935,11 @@ addListener((event) => {
     disconnect(true);
     if (/^blocked/i.test(m)) {
       state.kicked = true;
-      setStatus("blocked", "HP ini diblokir di dashboard PC. Buka blokir di PC (Recent phones), lalu Connect.", "auth");
+      setStatus("blocked", tr("HP ini diblokir di PC. Buka blokirnya di dashboard, lalu hubungkan lagi."), "auth");
     } else if (/bad token|lock code/i.test(m)) {
-      setStatus("rejected", "Kode ditolak PC: kode di PC sudah berubah. Scan QR baru di layar PC.", "auth");
+      setStatus("rejected", tr("Kode PC sudah berubah. Pindai kode QR yang baru di layar PC."), "auth");
     } else {
-      setStatus("rejected", `Ditolak PC: ${m || "token salah"}.`, "auth");
+      setStatus("rejected", tr("Ditolak PC: {error}", { error: m || "token" }), "auth");
     }
   }
   if (event.t === "close") {
@@ -887,7 +951,7 @@ addListener((event) => {
 /** "Putuskan" on the phone: stop and stay stopped until Connect. */
 export function disconnectByUser() {
   disconnect(true);
-  setStatus("stopped", "Diputus dari HP. Tekan Connect untuk menyambung lagi.", "idle");
+  setStatus("stopped", tr("Diputus dari HP ini."), "idle");
 }
 
 export function disconnect(silent) {
@@ -986,55 +1050,55 @@ export async function findPC(onProgress, opts = {}) {
     if (gen !== state._findGen) throw new Error("cancelled");
   };
   const t0 = Date.now();
-  const took = () => `${((Date.now() - t0) / 1000).toFixed(1)} dtk`;
+  const took = () => ((Date.now() - t0) / 1000).toFixed(1);
 
   // 1. Remembered hosts, in parallel.
   if (state.lastHosts.length) {
-    progress("checking-saved", `Cek ${state.lastHosts.length} alamat tersimpan: ${state.lastHosts.map((h) => shortHost(h)).join(", ")}`);
+    progress("checking-saved", tr("Memeriksa alamat tersimpan: {hosts}", { hosts: state.lastHosts.map((h) => shortHost(h)).join(", ") }));
     try {
       const http = await firstOk(state.lastHosts.map((h) => checkHealth(h, 2000).then(() => h)));
       throwIfCancelled();
-      progress("checking-saved", `Ketemu di alamat tersimpan ${shortHost(http)} (${took()})`);
+      progress("checking-saved", tr("PC ditemukan di {host} ({s} detik)", { host: shortHost(http), s: took() }));
       return httpToWs(http);
     } catch (e) {
       if (String(e?.message).includes("cancelled")) throw e;
-      progress("checking-saved", "Alamat tersimpan tidak menjawab (PC pindah jaringan / IP berubah).");
+      progress("checking-saved", tr("Alamat tersimpan tidak menjawab. PC pindah jaringan atau alamatnya berubah."));
     }
   }
 
   if (!state.code) {
-    progress("failed", "Belum ada kode pair. Scan QR di layar PC.");
+    progress("failed", tr("Belum ada kode PC. Pindai kode QR di layar PC."));
     throw new Error("no-code");
   }
 
   // 2. Internet announce (works on mobile data too).
-  progress("polling-announce", `Mencari PC via internet (${NTFY_HOSTS.length} server sekaligus)…`);
+  progress("polling-announce", tr("Mencari PC lewat internet ({n} server).", { n: NTFY_HOSTS.length }));
   const ann = await pollAnnounce();
   throwIfCancelled();
   if (!ann) {
     progress(
       "failed",
-      "PC tidak mengumumkan alamat 10 menit terakhir. Pastikan PCRemote.exe jalan dan Internet di dashboard 'ready', lalu tekan Connect.",
+      tr("PC tidak terlihat dalam 10 menit terakhir. Pastikan PC Remote berjalan di PC dan internetnya siap."),
     );
     throw new Error("not-found: no announce in 10 min");
   }
   const age = Math.max(0, Math.round((Date.now() - (Number(ann.ts) || Date.now())) / 1000));
   progress(
     "probing-candidate",
-    `Announce ${ann.name || "PC"} (${age} dtk lalu): ${Array.isArray(ann.lan) ? ann.lan.length : 0} LAN, tunnel ${ann.tunnel ? "ada" : "belum ada"}`,
+    tr("Kabar dari {name} {s} detik lalu. Alamat Wi-Fi: {n}, tunnel: {tunnel}", { name: ann.name || "PC", s: age, n: Array.isArray(ann.lan) ? ann.lan.length : 0, tunnel: ann.tunnel ? tr("ada") : tr("belum ada") }),
   );
 
   const lans = (Array.isArray(ann.lan) ? ann.lan : []).map((l) => `http://${l}`);
   if (lans.length) {
-    progress("probing-candidate", `Uji LAN: ${lans.map(shortHost).join(", ")}`);
+    progress("probing-candidate", tr("Mencoba lewat Wi-Fi: {hosts}", { hosts: lans.map(shortHost).join(", ") }));
     try {
       const http = await firstOk(lans.map((h) => checkHealth(h, 2500).then(() => h)));
       throwIfCancelled();
-      progress("probing-candidate", `Ketemu via Wi-Fi ${shortHost(http)} (${took()})`);
+      progress("probing-candidate", tr("PC ditemukan di {host} ({s} detik)", { host: shortHost(http), s: took() }));
       return httpToWs(http);
     } catch (e) {
       if (String(e?.message).includes("cancelled")) throw e;
-      progress("probing-candidate", "LAN tidak terjangkau (beda Wi-Fi / data seluler / AP isolation), coba internet…");
+      progress("probing-candidate", tr("PC tidak terjangkau lewat Wi-Fi, mencoba internet."));
     }
   }
 
@@ -1044,21 +1108,21 @@ export async function findPC(onProgress, opts = {}) {
     const hosts = tunnels.map(shortHost).join(", ");
     for (let i = 1; i <= 2; i += 1) {
       throwIfCancelled();
-      progress("probing-candidate", `Uji tunnel ${hosts}${i > 1 ? " (ulang)" : ""}…`);
+      progress("probing-candidate", tr("Mencoba lewat internet: {hosts}", { hosts }));
       try {
         const ok = await firstOk(tunnels.map((t) => checkHealth(wsToHttp(t).replace(/\/$/, ""), 7000).then(() => t)));
-        progress("probing-candidate", `Tunnel OK ${shortHost(ok)} (${took()})`);
+        progress("probing-candidate", tr("PC ditemukan di {host} ({s} detik)", { host: shortHost(ok), s: took() }));
         return ok;
       } catch (e) {
-        progress("probing-candidate", `Tunnel belum menjawab: ${String(e?.name === "AbortError" ? "timeout 7 dtk" : e?.message || e)}`);
+        progress("probing-candidate", tr("Tunnel belum menjawab: {error}", { error: String(e?.name === "AbortError" ? "timeout" : e?.message || e) }));
       }
     }
     // The ws upgrade can still work when /health is slow at the edge.
-    progress("probing-candidate", "Coba langsung WebSocket ke tunnel…");
+    progress("probing-candidate", tr("Mencoba langsung ke tunnel."));
     return tunnels[0];
   }
 
-  progress("failed", "Internet PC belum siap (tunnel belum ada) dan LAN tidak terjangkau. Sambungkan HP ke Wi-Fi yang sama atau tunggu Internet 'ready' di PC.");
+  progress("failed", tr("Internet PC belum siap dan Wi-Fi-nya tidak terjangkau. Pakai Wi-Fi yang sama, atau tunggu sampai internet di PC siap."));
   throw new Error("not-found: no reachable candidate");
 }
 
@@ -1088,7 +1152,7 @@ async function pollAnnounce() {
         log(`ntfy ${host.replace(/^https:\/\//, "")}: ${bodies.length} announce`);
         return newestAnnounce(bodies);
       } catch (e) {
-        log(`ntfy ${host.replace(/^https:\/\//, "")}: gagal (${e?.name === "AbortError" ? "timeout" : String(e?.message || e)})`, "warn");
+        log(`ntfy ${host.replace(/^https:\/\//, "")}: error (${e?.name === "AbortError" ? "timeout" : String(e?.message || e)})`, "warn");
         return null;
       }
     }),
@@ -1113,12 +1177,15 @@ export async function boot() {
     // Back in the app with a dropped link: retry now instead of waiting
     // out the backoff (Android pauses timers in the background).
     appStateSub = AppState.addEventListener("change", (s) => {
+      if (s === "background") setAway(true);
+      if (s === "active") setAway(false);
       if (s === "active" && state.connected) {
+        probeLink();
         tryLanHandover("resume");
         return;
       }
       if (s !== "active" || state.connected || state.kicked || state._manualClose || !state.url) return;
-      log("Aplikasi aktif lagi, mencari ulang alamat PC…");
+      log(tr("Aplikasi dibuka lagi, mencari alamat PC."));
       resumeConnect();
     });
   }
@@ -1133,33 +1200,40 @@ export async function connectToCode(code, { hosts = [], onProgress } = {}) {
   await loadStore();
   await setLockCode(clean);
   state.kicked = false;
-  log(`Mulai konek${state.recent.find((r) => r.code === clean)?.name ? ` ke ${state.recent.find((r) => r.code === clean).name}` : ""} (HP: ${state.device?.name || "?"})`);
+  log(tr("Mulai menyambung ke {name} (HP: {phone})", { name: state.recent.find((r) => r.code === clean)?.name || "PC", phone: state.device?.name || "?" }));
   if (hosts.length) {
     const list = hosts.map((h) => `http://${h.host}:${h.port || DEFAULT_PORT}`);
-    setProgress("probing-candidate", `QR: uji ${list.map(shortHost).join(", ")}`);
+    setProgress("probing-candidate", tr("Mencoba alamat dari kode QR: {hosts}", { hosts: list.map(shortHost).join(", ") }));
     try {
       const http = await firstOk(list.map((h) => checkHealth(h, 2500).then(() => h)));
-      setProgress("probing-candidate", `QR: ketemu ${shortHost(http)}`);
+      setProgress("probing-candidate", tr("PC ditemukan di {host}", { host: shortHost(http) }));
       connect(httpToWs(http));
       return;
     } catch {
-      setProgress("probing-candidate", "QR: alamat LAN tidak terjangkau, cari lewat internet…");
+      setProgress("probing-candidate", tr("PC tidak terjangkau lewat Wi-Fi, mencoba internet."));
     }
   }
   const url = await findPC(onProgress);
   connect(url);
 }
 
-/** React hook: true once the agent hello (auth accepted) arrives. */
-export function useIsConnected() {
-  const [connected, setConnected] = React.useState(state.connected);
+/** React hook: may the tabs stay mounted? True while connected and while the
+ * app gets a lost link back by itself (see tabsStay). */
+export function useTabsStay() {
+  const was = React.useRef(state.connected);
+  const read = () => {
+    if (state.connected) was.current = true;
+    return tabsStay({ connected: state.connected, status: state.status, hasCode: !!state.code, wasConnected: was.current });
+  };
+  const [stay, setStay] = React.useState(read);
   React.useEffect(() => {
+    const update = () => setStay(read());
+    update(); // an event between the first render and this effect
     return addListener((event) => {
-      if (event.t === "hello") setConnected(true);
-      if (event.t === "close") setConnected(false);
+      if (event.t === "hello" || event.t === "close" || event.t === "status" || event.t === "code") update();
     });
   }, []);
-  return connected;
+  return stay;
 }
 
 /** React hook: full status (stage/detail/link/attempts) for detailed UI. */

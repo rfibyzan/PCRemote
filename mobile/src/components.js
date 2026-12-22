@@ -7,24 +7,10 @@ import { useFocusEffect } from "expo-router";
 import { frameUri } from "./framefiles";
 import { releaseScreenHandler, setScreenHandler } from "./connection";
 import { trackDropped, trackReceived } from "./cursor";
+import { COLORS } from "./theme";
+import { useT } from "./i18n";
 
-// shadcn zinc dark, 2026-12-06. fill = the single primary action (text/icons use onFill).
-export const COLORS = {
-  bg: "#09090b",
-  card: "#09090b",
-  chip: "#27272a",
-  line: "#27272a",
-  fill: "#fafafa",
-  onFill: "#18181b",
-  text: "#fafafa",
-  muted: "#a1a1aa",
-  dim: "#71717a",
-  ok: "#22c55e",
-  warn: "#facc15",
-  danger: "#ef4444",
-  dangerBg: "#7f1d1d",
-  onDanger: "#fafafa",
-};
+export { COLORS };
 
 /** Source selector: All | 1..n (primary marked *) | Cam.
  * `row` renders non-wrapping for embedding in a horizontal scroll strip. */
@@ -113,6 +99,7 @@ export function getLastFullFrame(monKey) {
 }
 
 function ScreenViewImpl({ style, imageStyle, onFrame, monKey, placed = false, resolveCrop = null }) {
+  const t = useT();
   const keyFor = (k) => (k === undefined || k === null ? "all" : String(k));
   const [uris, setUris] = useState(() => [_lastByMon[keyFor(monKey)]?.uri || null, null]);
   // Monitor rect each slot shows (placed mode only).
@@ -303,7 +290,7 @@ function ScreenViewImpl({ style, imageStyle, onFrame, monKey, placed = false, re
     const frontFull = _isFull(crops[front]);
     return (
       <View style={[styles.canvas, style]}>
-        {!ready && <Text style={styles.waiting}>Waiting for this monitor…</Text>}
+        {!ready && <Text style={styles.waiting}>{t("Menunggu gambar dari PC")}</Text>}
         {!!overview && !frontFull && (
           <Image source={{ uri: overview }} style={[rectStyle(FULL_CROP), { zIndex: 0 }]} resizeMode="stretch" fadeDuration={0} />
         )}
@@ -325,7 +312,7 @@ function ScreenViewImpl({ style, imageStyle, onFrame, monKey, placed = false, re
   }
   return (
     <View style={[styles.screen, style]}>
-      {!ready && <Text style={styles.waiting}>Waiting for this monitor…</Text>}
+      {!ready && <Text style={styles.waiting}>{t("Menunggu gambar dari PC")}</Text>}
       {uris[0] && (
         <Image
           source={{ uri: uris[0] }}
@@ -363,9 +350,9 @@ const styles = StyleSheet.create({
   chipActive: { backgroundColor: COLORS.chip },
   chipText: { color: COLORS.muted, fontSize: 12, fontWeight: "700" },
   chipTextActive: { color: COLORS.text },
-  canvas: { position: "relative", overflow: "hidden" },
+  canvas: { position: "relative", overflow: "hidden", alignItems: "center", justifyContent: "center" },
   screen: { flex: 1, backgroundColor: "#000", alignItems: "center", justifyContent: "center", overflow: "hidden" },
   image: { width: "100%", height: "100%" },
   layer: { position: "absolute", left: 0, top: 0 },
-  waiting: { color: COLORS.muted },
+  waiting: { color: COLORS.muted, fontSize: 14 },
 });

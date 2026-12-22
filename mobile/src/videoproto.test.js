@@ -131,7 +131,7 @@ function header({ mon = 0, all = false, w = 1920, h = 1080, cx = 0.5, cy = 0.25,
   assert.equal(j.video, false);
   assert.equal(j.qText, "Q26");
   assert.equal(j.fpsText, "13 fps");
-  assert.equal(j.qCaption, "");
+  assert.equal(j.capped, false);
   assert.equal(j.qDown, -1);
   assert.equal(j.qUp, 1);
   assert.equal(qualityView({ q: "lite" }).qDown, null, "Q18 is the JPEG floor");
@@ -142,14 +142,13 @@ function header({ mon = 0, all = false, w = 1920, h = 1080, cx = 0.5, cy = 0.25,
   const h = qualityView({ q: "low", qStep: 1, fpsStep: 2 }, { video: true });
   assert.equal(h.video, true);
   assert.equal(h.qText, "6.3 Mbps");
-  assert.equal(h.qCaption, "Bitrate 1080p");
+  assert.equal(h.capped, false);
   assert.equal(h.fpsText, "40 fps");
   // numeric fps = stats target (H.264 encoder fps, not the JPEG estimate)
   assert.equal(h.fps, 40);
   assert.equal(j.fps, 13);
   assert.equal(qualityView({ q: "high" }, { video: true, link: "remote" }).fps, 60, "remote caps bitrate, not fps");
   assert.equal(qualityView({ q: "lite" }, { video: true }).fps, videoFps("lite", 0));
-  assert.equal(qualityView({ q: "lite" }, { video: true }).qCaption, "Bitrate 720p");
   assert.equal(qualityView({ q: "lite" }, { video: true }).qDown, -1, "H.264 can go below Low");
   assert.equal(qualityView({ q: "high" }, { video: true }).fpsUp, null, "H.264 60 fps max");
   assert.equal(qualityView({ q: "high", fpsStep: 4 }, { video: true }).fpsDown, -1, "skip 60-fps dead zone");
@@ -158,7 +157,7 @@ function header({ mon = 0, all = false, w = 1920, h = 1080, cx = 0.5, cy = 0.25,
   // remote: shows the capped value, + disabled at the cap
   const r = qualityView({ q: "high" }, { video: true, link: "remote" });
   assert.equal(r.qText, "2.5 Mbps");
-  assert.equal(r.qCaption, "Batas internet");
+  assert.equal(r.capped, true);
   assert.equal(r.qUp, null);
   const r2 = qualityView({ q: "lite" }, { video: true, link: "remote" });
   assert.equal(r2.qText, "2 Mbps");

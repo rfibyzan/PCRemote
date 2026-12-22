@@ -9,15 +9,12 @@
  * says on:true (first access unit produced) the phone keeps showing JPEG, and
  * any on:false (ffmpeg missing, encoder crash, ...) falls back to JPEG.
  */
-import React, { useEffect, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { useEffect, useState } from "react";
 import * as SecureStore from "expo-secure-store";
-import Text from "./AppText";
-import { COLORS } from "./components";
 import { msg } from "./protocol";
-import { addListener, getStatus, releaseVideoHandler, send, setVideoHandler } from "./connection";
-import { addQualityListener, getQuality, setVideoCodecActive, useQuality } from "./controls";
-import { fmtKbps, videoParams } from "./videoproto";
+import { addListener, getStatus, isAway, releaseVideoHandler, send, setVideoHandler } from "./connection";
+import { addQualityListener, getQuality, setVideoCodecActive } from "./controls";
+import { videoParams } from "./videoproto";
 import { registerSetting, settingChanged } from "./settingsync";
 import { videoSupported } from "../modules/pcremote-video";
 
@@ -65,7 +62,7 @@ function currentParams() {
 
 /** Tell the agent what we want right now (idempotent). */
 function syncAgent(force = false) {
-  const want = Boolean(vs.pref && videoSupported && vs.owner && !vs.blocked);
+  const want = Boolean(vs.pref && videoSupported && vs.owner && !vs.blocked && !isAway());
   if (want) {
     send(msg.video(true, currentParams()));
     vs.sentOn = true;
@@ -99,7 +96,7 @@ export function isVideoActive() {
 export function videoFailed(reason) {
   vs.blocked = true;
   vs.active = false;
-  vs.reason = String(reason || "decoder HP gagal");
+  vs.reason = String(reason || "Dekoder video di HP gagal");
   syncAgent(true);
   emitVs();
 }
@@ -172,6 +169,12 @@ addListener((event) => {
     syncAgent();
     return;
   }
+  if (event.t === "away") {
+    // Asking again on return also brings a fresh keyframe, which the decoder
+    // needs: Android took its surface away in the background.
+    syncAgent();
+    return;
+  }
   if (event.t === "close") {
     vs.active = false;
     vs.sentOn = false;
@@ -201,60 +204,3 @@ export function useVideo() {
   }, []);
   return s;
 }
-
-/** "Video H.264" switch for the stream ⚙ popover. */
-export function VideoToggle() {
-  const v = useVideo();
-  useQuality(); // re-render the status line when the level changes
-  const p = currentParams();
-  const res = p.width >= 1920 ? "1080p" : "720p";
-  let note;
-  if (!v.supported) note = "Perlu build baru aplikasi (modul video belum ada di APK ini).";
-  else if (!v.pref) note = "Mati: pakai JPEG.";
-  else if (v.active) note = `Aktif · ${v.encoder || "h264"} ${v.w}×${v.h} · ${fmtKbps(p.kbps)} · ${p.fps} fps`;
-  else if (v.reason) note = `Kembali ke JPEG: ${v.reason}`;
-  else note = `Menyalakan… (${fmtKbps(p.kbps)} · ${p.fps} fps · maks ${res})`;
-  return (
-    <View style={styles.set}>
-      <View style={styles.row}>
-        <Text style={styles.label}>Video H.264</Text>
-        <View style={styles.seg}>
-          {[
-            ["Mati", false],
-            ["Nyala", true],
-          ].map(([label, on]) => {
-            const sel = v.pref === on;
-            return (
-              <Pressable
-                key={label}
-                disabled={!v.supported && on}
-                onPress={() => setVideoPref(on)}
-                style={[styles.segBtn, sel && styles.segOn, !v.supported && on && styles.segDisabled]}
-                hitSlop={3}
-              >
-                <Text style={[styles.segText, sel && styles.segTextOn]}>{label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-      <Text style={[styles.note, !!v.reason && v.pref && !v.active && styles.noteWarn]} numberOfLines={2}>
-        {note}
-      </Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  set: { marginTop: 6, backgroundColor: COLORS.card, borderRadius: 12, padding: 10, gap: 6, borderWidth: 1, borderColor: COLORS.line },
-  row: { flexDirection: "row", alignItems: "center", gap: 8 },
-  label: { color: COLORS.text, fontSize: 12, fontWeight: "800", flex: 1 },
-  seg: { width: 140, flexDirection: "row", backgroundColor: COLORS.chip, borderRadius: 10, padding: 2 },
-  segBtn: { flex: 1, paddingVertical: 7, borderRadius: 8, alignItems: "center" },
-  segOn: { backgroundColor: COLORS.bg },
-  segDisabled: { opacity: 0.4 },
-  segText: { color: COLORS.muted, fontSize: 12, fontWeight: "800" },
-  segTextOn: { color: COLORS.text },
-  note: { color: COLORS.muted, fontSize: 10 },
-  noteWarn: { color: COLORS.warn },
-});

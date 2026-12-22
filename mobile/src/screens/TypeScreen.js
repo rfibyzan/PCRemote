@@ -1,6 +1,6 @@
-/** TYPE (layout C, v2): shared viewer on top, fixed control area below:
- *   row 0: big "Ketik ke PC" button (default) or "Kolom teks" field + Kirim,
- *          mode toggle at the right
+/** TYPE: shared viewer on top, control area below:
+ *   main row: "Ketik ke PC" (default) or a text field + Kirim, and the button
+ *          that switches between the two
  *     - Ketik langsung: opens the phone keyboard (normal layout; "123" in the
  *       typing bar switches to the number-row keyboard) on a hidden input;
  *       every key goes to the PC at once as REAL key presses.
@@ -8,38 +8,38 @@
  *       already went to the PC (+ caret) and the quick keys dock at the bottom
  *       of the viewer, right above the phone keyboard.
  *     - Kolom teks: type into a field, "Kirim" sends it as Unicode (long text).
- *   rows 1-2 (fixed, never scroll): Esc Tab Ctrl Alt Shift Win ⋯ /
- *          Bksp Enter ← ↑ ↓ →; ⋯ flips row 1 to Del Home End PgUp PgDn Ins
- *          Paste. Docked above the keyboard: one row Esc Tab Ctrl Alt Shift ⋯
- *          ← ↑ ↓ → (⋯ = Win Del Home End Paste).
+ *   two key rows (fixed, never scroll): Esc Tab Ctrl Alt Shift Win more /
+ *          Backspace Enter and arrows; "more" flips the first to Del Home End
+ *          PgUp PgDn Ins Paste. Docked above the keyboard: one row.
  *          Ctrl/Alt/Shift/Win: tap = held for the NEXT key only (released
  *          after it), long press = locked until tapped again.
- *   row 2: history & favourites of texts sent with Kolom teks; tap = send,
- *          long press = favourite / delete. (Live typing is never recorded:
- *          it is where passwords get typed.)
+ *   history & favourites of texts sent with the text field; tap = send, long
+ *          press = favourite / delete. Left out on short screens. (Live typing
+ *          is never recorded: it is where passwords get typed.)
  * Protocol/functions preserved: key tap, down-only hold, combo chords, text.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Keyboard, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import Text from "../AppText";
-import { COLORS } from "../components";
+import Text, { CAP } from "../AppText";
+import ActionMenu, { pressPoint } from "../ActionMenu";
+import { COLORS } from "../theme";
+import { useT } from "../i18n";
+import { PressScale } from "../motion";
 import { Block } from "../viewer";
 import { useViewerSlot } from "../viewerslot";
 import { setSel } from "../controls";
 import { SENTINELS, chordKey, liveDiff, nextSentinel, pushRecent } from "../typediff";
-import { rowHeight } from "../tablayout";
+import { NARROW, typeRows } from "../tablayout";
+import { useControlHeight } from "../uselayout";
 import { registerSetting, settingChanged } from "../settingsync";
 import { msg } from "../protocol";
 import { addListener, send } from "../connection";
 import { setCaretFollow, useCaretPref } from "../caretpref";
 
 const MODS = ["ctrl", "alt", "shift", "win"];
-const FIELD_H = 44;
-const KEY_H = 38;
-const DOCK_H = 40;
-const SNIP_H = rowHeight(1, [FIELD_H, KEY_H, KEY_H]);
+const DOCK_H = 44;
 // Last key page (A = Esc/Tab/modifiers, B = Del/Home/End/...) survives tab switches.
 let lastPage = "A";
 const STORE_TYPE = "pcremote.type"; // { mode: "live" | "field", hold: bool, kb: "text" | "num" }
@@ -97,6 +97,8 @@ function snipLabel(t) {
 }
 
 export default function TypeScreen() {
+  const t = useT();
+  const rows = typeRows(useControlHeight());
   const [held, setHeld] = useState([]);
   const [locked, setLocked] = useState([]);
   const [mode, setModeState] = useState(pref.mode);
@@ -318,36 +320,40 @@ export default function TypeScreen() {
     setFree("");
   }
 
-  function snipMenu(s) {
-    Alert.alert(snipLabel(s.t), undefined, [
+  const [menu, setMenu] = useState(null); // {snip, from}
+  const snipActions = menu && {
+    icon: menu.snip.fav ? "star" : "history",
+    title: snipLabel(menu.snip.t),
+    actions: [
       {
-        text: s.fav ? "Hapus dari favorit" : "★ Jadikan favorit",
-        onPress: () => setSnips(normSnips(snips.map((x) => (x.t === s.t ? { ...x, fav: !x.fav } : x)))),
+        id: "fav",
+        icon: menu.snip.fav ? "star-off-outline" : "star-outline",
+        label: menu.snip.fav ? t("Hapus dari favorit") : t("Jadikan favorit"),
+        onPress: () => setSnips(normSnips(snips.map((x) => (x.t === menu.snip.t ? { ...x, fav: !x.fav } : x)))),
       },
-      { text: "Hapus", style: "destructive", onPress: () => setSnips(snips.filter((x) => x.t !== s.t)) },
-      { text: "Batal", style: "cancel" },
-    ]);
-  }
+      { id: "delete", icon: "trash-can-outline", label: t("Hapus"), danger: true, onPress: () => setSnips(snips.filter((x) => x.t !== menu.snip.t)) },
+    ],
+  };
 
   const modLabel = (k) => k[0].toUpperCase() + k.slice(1);
   // Every key by id; rows below only list ids, so no row ever scrolls.
   const K = {
     esc: { label: "Esc", onPress: () => tapKey("esc") },
     tab: { label: "Tab", onPress: () => tapKey("tab") },
-    enter: { label: "Enter", onPress: () => tapKey("enter") },
-    bksp: { label: "Bksp", onPress: () => tapKey("backspace") },
+    enter: { label: "Enter", flex: 88, onPress: () => tapKey("enter") },
+    bksp: { icon: "backspace-outline", a11y: "Backspace", flex: 72, onPress: () => tapKey("backspace") },
     del: { label: "Del", onPress: () => tapKey("delete") },
     home: { label: "Home", onPress: () => tapKey("home") },
     end: { label: "End", onPress: () => tapKey("end") },
     pgup: { label: "PgUp", onPress: () => tapKey("pageup") },
     pgdn: { label: "PgDn", onPress: () => tapKey("pagedown") },
     ins: { label: "Ins", onPress: () => tapKey("insert") },
-    paste: { label: "Paste", onPress: paste },
-    left: { icon: "arrow-left", a11y: "Panah kiri", arrow: true, onPress: () => tapKey("left") },
-    up: { icon: "arrow-up", a11y: "Panah atas", arrow: true, onPress: () => tapKey("up") },
-    down: { icon: "arrow-down", a11y: "Panah bawah", arrow: true, onPress: () => tapKey("down") },
-    right: { icon: "arrow-right", a11y: "Panah kanan", arrow: true, onPress: () => tapKey("right") },
-    more: { label: page === "B" ? "abc" : "⋯", a11y: page === "B" ? "Tombol utama" : "Tombol lainnya", on: page === "B", onPress: () => setPage(page === "B" ? "A" : "B") },
+    paste: { icon: "content-paste", a11y: t("Tempel"), onPress: paste },
+    left: { icon: "arrow-left", a11y: t("Panah kiri"), flex: 42, onPress: () => tapKey("left") },
+    up: { icon: "arrow-up", a11y: t("Panah atas"), flex: 42, onPress: () => tapKey("up") },
+    down: { icon: "arrow-down", a11y: t("Panah bawah"), flex: 42, onPress: () => tapKey("down") },
+    right: { icon: "arrow-right", a11y: t("Panah kanan"), flex: 42, onPress: () => tapKey("right") },
+    more: { icon: page === "B" ? "arrow-u-left-top" : "dots-horizontal", a11y: page === "B" ? t("Tombol utama") : t("Tombol lainnya"), onPress: () => setPage(page === "B" ? "A" : "B") },
   };
   for (const m of MODS) {
     K[m] = {
@@ -364,30 +370,33 @@ export default function TypeScreen() {
   const ROW_BOTTOM = ["bksp", "enter", ...ARROWS];
   const ROW_DOCK = [...(page === "B" ? ["win", "del", "home", "end", "paste"] : ["esc", "tab", "ctrl", "alt", "shift"]), "more", ...ARROWS];
 
+  const tight = useWindowDimensions().width < NARROW;
   function renderRow(ids, h, small) {
     return (
-      <View style={[styles.keyRow, { height: h }]}>
+      <View style={[styles.keyRow, small && styles.keyRowSmall, tight && styles.keyRowTight, { height: h }]}>
         {ids.map((id) => {
           const k = K[id];
           return (
-            <Pressable
+            <PressScale
               key={id}
               onPress={k.onPress}
               onLongPress={k.onLongPress}
               delayLongPress={380}
               hitSlop={2}
-              accessibilityLabel={k.a11y || (k.lock ? `${k.label} terkunci` : k.label)}
-              style={({ pressed }) => [styles.key, k.arrow && styles.keyArrow, k.on && styles.keyActive, pressed && styles.keyPressed]}
+              accessibilityLabel={k.lock ? t("{key}, terkunci", { key: k.label }) : k.a11y || k.label}
+              accessibilityState={k.onLongPress ? { selected: !!k.on } : undefined}
+              accessibilityHint={k.onLongPress ? t("Tahan untuk mengunci") : undefined}
+              style={[styles.key, small && styles.keySmall, !small && k.flex && { flex: k.flex / 42 }, tight && ids.length > 7 && k.icon && styles.keyIconTight, k.on && styles.keyActive]}
             >
               {k.icon ? (
-                <MaterialCommunityIcons name={k.icon} size={16} color={k.on ? COLORS.onFill : COLORS.text} />
+                <MaterialCommunityIcons name={k.icon} size={20} color={k.on ? COLORS.onFill : COLORS.text} />
               ) : (
-                <Text style={[styles.keyText, small && styles.keyTextSmall, k.on && styles.keyTextActive]} numberOfLines={1}>
+                <Text cap={small || ids.length > 7 ? 1 : CAP.dense} style={[styles.keyText, (small || ids.length > 7) && styles.keyTextSmall, k.on && styles.keyTextActive]} numberOfLines={1}>
                   {k.label}
                 </Text>
               )}
-              {k.lock && <MaterialCommunityIcons name="lock" size={9} color={k.on ? COLORS.onFill : COLORS.text} style={styles.keyLock} />}
-            </Pressable>
+              {k.lock && <MaterialCommunityIcons name="lock" size={12} color={COLORS.onFill} style={styles.keyLock} />}
+            </PressScale>
           );
         })}
       </View>
@@ -416,6 +425,7 @@ export default function TypeScreen() {
               spellCheck={false}
               keyboardType={kb === "num" ? "visible-password" : "default"}
               importantForAutofill="no"
+              accessibilityLabel={t("Ketik ke PC")}
               blurOnSubmit={false}
               submitBehavior="submit"
               returnKeyType="default"
@@ -427,35 +437,37 @@ export default function TypeScreen() {
                 <View style={styles.pillDot} />
                 {/* What already went to the PC, newest at the right; the head
                     is cut first so the caret end always stays visible. */}
-                <Text style={styles.pillRecent} numberOfLines={1} ellipsizeMode="head">
+                <Text cap={CAP.control} style={styles.pillRecent} numberOfLines={1} ellipsizeMode="head">
                   {heldHint ? (
                     <Text style={styles.pillHeld}>{heldHint}</Text>
                   ) : recent ? (
                     recent
                   ) : (
-                    <Text style={styles.pillIdle}>Mengetik ke PC</Text>
+                    <Text style={styles.pillIdle}>{t("Mengetik ke PC")}</Text>
                   )}
                   <Text style={styles.pillCaret}>▏</Text>
                 </Text>
-                <Pressable
+                <PressScale
                   onPress={() => setKb(kb === "num" ? "text" : "num")}
                   style={[styles.pillKey, kb === "num" && styles.pillKeyOn]}
-                  hitSlop={4}
-                  accessibilityLabel={kb === "num" ? "Keyboard biasa" : "Keyboard dengan baris angka"}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: kb === "num" }}
+                  accessibilityLabel={t("Keyboard dengan baris angka")}
                 >
-                  <Text style={[styles.pillKeyText, kb !== "num" && styles.pillKeyTextOff]}>123</Text>
-                </Pressable>
-                <Pressable
+                  <Text cap={CAP.dense} style={[styles.pillKeyText, kb !== "num" && styles.pillKeyTextOff]}>123</Text>
+                </PressScale>
+                <PressScale
                   onPress={() => setCaretFollow(!caretPref.follow)}
                   style={[styles.pillKey, caretPref.follow && styles.pillKeyOn]}
-                  hitSlop={4}
-                  accessibilityLabel={caretPref.follow ? "Zoom ikut teks: nyala" : "Zoom ikut teks: mati"}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: caretPref.follow }}
+                  accessibilityLabel={t("Zoom mengikuti teks")}
                 >
-                  <MaterialCommunityIcons name={caretPref.follow ? "magnify-scan" : "magnify-remove-outline"} size={18} color={caretPref.follow ? COLORS.text : COLORS.muted} />
-                </Pressable>
-                <Pressable onPress={stopLive} style={styles.pillKey} hitSlop={4} accessibilityLabel="Tutup keyboard">
-                  <MaterialCommunityIcons name="chevron-down" size={18} color={COLORS.text} />
-                </Pressable>
+                  <MaterialCommunityIcons name={caretPref.follow ? "magnify-scan" : "magnify-remove-outline"} size={20} color={caretPref.follow ? COLORS.text : COLORS.muted} />
+                </PressScale>
+                <PressScale onPress={stopLive} style={styles.pillKey} accessibilityLabel={t("Tutup keyboard")}>
+                  <MaterialCommunityIcons name="keyboard-close-outline" size={20} color={COLORS.text} />
+                </PressScale>
               </Block>
             )}
             {typing && (
@@ -466,107 +478,121 @@ export default function TypeScreen() {
           </>
   );
   const controls = (
-    <>
-        <View style={styles.freeRow}>
-          {mode === "live" ? (
-            <Pressable onPress={startLive} style={({ pressed }) => [styles.liveBtn, pressed && styles.keyPressed]} accessibilityLabel="Ketik langsung ke PC">
-              <MaterialCommunityIcons name="keyboard-outline" size={20} color={COLORS.onFill} />
-              <Text style={styles.liveBtnText}>{heldHint ? `Ketik ke PC · ${heldHint}` : "Ketik ke PC"}</Text>
-            </Pressable>
-          ) : (
-            <>
-              <TextInput
-                style={styles.free}
-                value={free}
-                onChangeText={setFree}
-                onSubmitEditing={sendField}
-                placeholder="Teks panjang, lalu Kirim"
-                placeholderTextColor={COLORS.dim}
-                autoCapitalize="none"
-                autoCorrect={false}
-                blurOnSubmit={false}
-                returnKeyType="send"
-                submitBehavior="submit"
-              />
-              <Pressable onPress={sendField} style={[styles.sendBtn, !free && styles.sendBtnOff]} accessibilityLabel="Kirim teks ke PC">
-                <Text style={styles.liveBtnText}>Kirim</Text>
-              </Pressable>
-            </>
-          )}
-          <Pressable
-            onPress={() => setMode(mode === "live" ? "field" : "live")}
-            style={styles.modeBtn}
-            accessibilityLabel={mode === "live" ? "Ganti ke kolom teks" : "Ganti ke ketik langsung"}
-          >
-            <MaterialCommunityIcons name={mode === "live" ? "form-textbox" : "keyboard-outline"} size={20} color={COLORS.text} />
-          </Pressable>
-        </View>
-        {renderRow(ROW_TOP, KEY_H)}
-        {renderRow(ROW_BOTTOM, KEY_H)}
-        <View style={[styles.snipArea, { height: SNIP_H }]}>
+    <View style={styles.area}>
+      <View style={[styles.freeRow, { height: rows.main }]}>
+        {mode === "live" ? (
+          <PressScale onPress={startLive} style={styles.liveBtn}>
+            <MaterialCommunityIcons name="keyboard-outline" size={22} color={COLORS.onFill} />
+            <Text cap={CAP.control} style={styles.liveBtnText} numberOfLines={1}>
+              {t("Ketik ke PC")}
+            </Text>
+          </PressScale>
+        ) : (
+          <>
+            <TextInput
+              style={styles.free}
+              value={free}
+              onChangeText={setFree}
+              onSubmitEditing={sendField}
+              placeholder={t("Tulis teks di sini")}
+              placeholderTextColor={COLORS.muted}
+              accessibilityLabel={t("Teks untuk dikirim ke PC")}
+              autoCapitalize="none"
+              autoCorrect={false}
+              blurOnSubmit={false}
+              returnKeyType="send"
+              submitBehavior="submit"
+            />
+            <PressScale onPress={sendField} disabled={!free} style={[styles.sendBtn, !free && styles.sendBtnOff]} accessibilityState={{ disabled: !free }}>
+              <Text cap={CAP.control} style={[styles.sendText, !free && styles.sendTextOff]}>{t("Kirim")}</Text>
+            </PressScale>
+          </>
+        )}
+        <PressScale
+          onPress={() => setMode(mode === "live" ? "field" : "live")}
+          style={[styles.modeBtn, { width: rows.main }]}
+          accessibilityLabel={mode === "live" ? t("Ganti ke kolom teks") : t("Ganti ke ketik langsung")}
+        >
+          <MaterialCommunityIcons name={mode === "live" ? "form-textbox" : "keyboard-outline"} size={22} color={COLORS.text} />
+        </PressScale>
+      </View>
+      <View style={{ gap: rows.keyGap }}>
+        {renderRow(ROW_TOP, rows.key)}
+        {renderRow(ROW_BOTTOM, rows.key)}
+      </View>
+      {rows.history > 0 && (
+        <View style={[styles.snipArea, { height: rows.history }]}>
           {snips.length ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.snipRow}>
               {snips.map((s) => (
-                <Pressable
+                <PressScale
                   key={s.t}
                   onPress={() => send(msg.text(s.t))}
-                  onLongPress={() => snipMenu(s)}
+                  onLongPress={(e) => setMenu({ snip: s, from: pressPoint(e) })}
                   delayLongPress={380}
-                  style={({ pressed }) => [styles.snip, pressed && styles.keyPressed]}
-                  accessibilityLabel={`Kirim: ${snipLabel(s.t)}`}
+                  style={styles.snip}
+                  accessibilityLabel={t("Kirim lagi: {text}", { text: snipLabel(s.t) })}
+                  accessibilityHint={t("Tahan untuk pilihan lain")}
                 >
-                  <MaterialCommunityIcons name={s.fav ? "star" : "history"} size={15} color={s.fav ? COLORS.warn : COLORS.muted} />
-                  <Text style={styles.snipText} numberOfLines={1}>{snipLabel(s.t)}</Text>
-                </Pressable>
+                  <MaterialCommunityIcons name={s.fav ? "star" : "history"} size={16} color={s.fav ? COLORS.text : COLORS.muted} />
+                  <Text cap={CAP.control} style={styles.snipText} numberOfLines={1}>
+                    {snipLabel(s.t)}
+                  </Text>
+                </PressScale>
               ))}
             </ScrollView>
           ) : (
-            <Text style={styles.snipEmpty} numberOfLines={2}>
-              Teks yang dikirim lewat kolom teks muncul di sini. Tap = kirim lagi, tahan = ★ favorit.
-            </Text>
+            <Text style={styles.snipEmpty}>{t("Teks yang dikirim lewat kolom teks tersimpan di sini.")}</Text>
           )}
         </View>
-    </>
+      )}
+    </View>
   );
-  useViewerSlot("Type", { title: "Type", overlay, controls });
-  return null;
+  useViewerSlot("Type", { overlay, controls });
+  // The menu is a Modal, so it shows from this (empty) tab scene.
+  return <ActionMenu item={snipActions} from={menu?.from} onClose={() => setMenu(null)} />;
 }
 
 const styles = StyleSheet.create({
-  keyActive: { backgroundColor: COLORS.fill, borderWidth: 1, borderColor: COLORS.fill },
-  keyPressed: { opacity: 0.6 },
-  keyText: { color: COLORS.text, fontSize: 12, fontWeight: "700" },
+  // What is left over on a tall screen goes between the three groups.
+  area: { flex: 1, justifyContent: "space-between" },
+  keyRow: { flexDirection: "row", gap: 6 },
+  keyRowSmall: { gap: 4 },
+  keyRowTight: { gap: 3 },
+  keyIconTight: { flex: 0.8 },
+  key: { flex: 1, minWidth: 0, borderRadius: 12, backgroundColor: COLORS.card, alignItems: "center", justifyContent: "center" },
+  keySmall: { backgroundColor: COLORS.chip },
+  keyActive: { backgroundColor: COLORS.fill },
+  keyText: { color: COLORS.text, fontSize: 14, fontWeight: "500" },
+  keyTextSmall: { fontSize: 12 },
   keyTextActive: { color: COLORS.onFill },
-  free: { flex: 1, height: FIELD_H, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, color: COLORS.text, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 0 },
-  freeRow: { flexDirection: "row", gap: 6, alignItems: "center", height: FIELD_H },
-  liveBtn: { flex: 1, height: FIELD_H, borderRadius: 10, backgroundColor: COLORS.fill, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
-  liveBtnText: { color: COLORS.onFill, fontSize: 14, fontWeight: "700" },
-  sendBtn: { height: FIELD_H, paddingHorizontal: 16, borderRadius: 10, backgroundColor: COLORS.fill, alignItems: "center", justifyContent: "center" },
-  sendBtnOff: { opacity: 0.5 },
-  modeBtn: { width: FIELD_H, height: FIELD_H, borderRadius: 10, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
-  // Fixed rows: text keys share the width, arrows stay narrow. Never scrolls.
-  keyRow: { flexDirection: "row", gap: 4 },
-  key: { flex: 1, minWidth: 0, borderRadius: 10, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, alignItems: "center", justifyContent: "center", paddingHorizontal: 0 },
-  keyArrow: { flex: 0, width: 32 },
-  keyTextSmall: { fontSize: 11 },
-  keyLock: { position: "absolute", top: 2, right: 3 },
+  keyLock: { position: "absolute", top: 4, right: 4 },
+  freeRow: { flexDirection: "row", gap: 8 },
+  free: { flex: 1, minWidth: 0, backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.dim, color: COLORS.text, fontSize: 16, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 0 },
+  liveBtn: { flex: 1, borderRadius: 16, backgroundColor: COLORS.fill, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
+  liveBtnText: { color: COLORS.onFill, fontSize: 16, fontWeight: "700" },
+  sendBtn: { paddingHorizontal: 16, borderRadius: 16, backgroundColor: COLORS.fill, alignItems: "center", justifyContent: "center" },
+  sendBtnOff: { backgroundColor: COLORS.card },
+  sendText: { color: COLORS.onFill, fontSize: 14, fontWeight: "600" },
+  sendTextOff: { color: COLORS.dim },
+  modeBtn: { borderRadius: 16, backgroundColor: COLORS.card, alignItems: "center", justifyContent: "center" },
   snipArea: { justifyContent: "center" },
-  snipRow: { flexDirection: "row", gap: 6, alignItems: "center" },
-  snip: { flexDirection: "row", alignItems: "center", gap: 6, height: SNIP_H, paddingHorizontal: 11, borderRadius: 18, backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.line, maxWidth: 220 },
-  snipText: { color: COLORS.text, fontSize: 12, fontWeight: "600", flexShrink: 1 },
-  snipEmpty: { color: COLORS.muted, fontSize: 11 },
+  snipRow: { flexDirection: "row", gap: 8 },
+  snip: { flexDirection: "row", alignItems: "center", gap: 8, height: 44, paddingHorizontal: 12, borderRadius: 12, backgroundColor: COLORS.card, maxWidth: 240 },
+  snipText: { color: COLORS.text, fontSize: 14, fontFamily: "monospace", flexShrink: 1 },
+  snipEmpty: { color: COLORS.muted, fontSize: 14, lineHeight: 20 },
   hiddenInput: { position: "absolute", left: 0, bottom: 0, width: 2, height: 2, opacity: 0, color: "transparent" },
   // Top: the field being typed into usually sits at the bottom of the view.
-  pill: { position: "absolute", left: 8, right: 8, top: 8, flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 10, paddingRight: 4, paddingVertical: 4, borderRadius: 18, backgroundColor: "rgba(9,9,11,0.92)", borderWidth: 1, borderColor: COLORS.line },
+  pill: { position: "absolute", left: 12, right: 12, top: 12, flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 16, padding: 4, borderRadius: 16, backgroundColor: COLORS.card },
   pillDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.ok },
-  pillRecent: { flex: 1, color: COLORS.text, fontSize: 13, marginHorizontal: 4 },
+  pillRecent: { flex: 1, color: COLORS.text, fontSize: 14, marginHorizontal: 4 },
   pillIdle: { color: COLORS.muted },
   pillHeld: { color: COLORS.text, fontWeight: "700" },
   pillCaret: { color: COLORS.ok, fontWeight: "700" },
-  pillKey: { minWidth: 40, height: 28, paddingHorizontal: 8, borderRadius: 14, backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.line, alignItems: "center", justifyContent: "center" },
-  pillKeyOn: { backgroundColor: COLORS.chip },
+  pillKey: { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  pillKeyOn: { backgroundColor: COLORS.hi },
   pillKeyTextOff: { color: COLORS.muted },
-  pillKeyText: { color: COLORS.text, fontSize: 12, fontWeight: "700" },
+  pillKeyText: { color: COLORS.text, fontSize: 14, fontWeight: "600" },
   // Quick keys docked at the bottom of the viewer = right above the keyboard.
-  dock: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 6, paddingVertical: 4, backgroundColor: "rgba(9,9,11,0.96)", borderBottomLeftRadius: 12, borderBottomRightRadius: 12 },
+  dock: { position: "absolute", left: 0, right: 0, bottom: 0, padding: 8, backgroundColor: COLORS.bg },
 });

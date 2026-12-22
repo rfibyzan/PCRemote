@@ -135,8 +135,8 @@ export function qualityView({ q = "low", qStep = 0, fpsStep = 0 } = {}, { video 
     return {
       video: true,
       fps,
+      capped,
       qText: fmtKbps(kbps),
-      qCaption: capped ? "Batas internet" : `Bitrate ${videoWidth(kbps) >= 1920 ? "1080p" : "720p"}`,
       fpsText: `${fps} fps`,
       qDown: stepLevel(qs, -1, kbpsAt, Q_STEP_MIN, Q_STEP_MAX),
       qUp: stepLevel(qs, 1, kbpsAt, Q_STEP_MIN, Q_STEP_MAX),
@@ -147,9 +147,9 @@ export function qualityView({ q = "low", qStep = 0, fpsStep = 0 } = {}, { video 
   const jpegFps = fpsValue(q, fs);
   return {
     video: false,
+    capped: false,
     fps: jpegFps,
     qText: `Q${qValue(q, qs)}`,
-    qCaption: "",
     fpsText: `${jpegFps} fps`,
     qDown: stepLevel(qs, -1, (n) => qValue(q, n), Q_STEP_MIN, Q_STEP_MAX),
     qUp: stepLevel(qs, 1, (n) => qValue(q, n), Q_STEP_MIN, Q_STEP_MAX),

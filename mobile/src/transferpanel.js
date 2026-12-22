@@ -1,11 +1,14 @@
 /** Small card over the viewer listing file transfers (filexfer.js):
  * progress while sending/receiving, then "Buka" / "Simpan" for a file from
- * the PC, or where it landed on the PC. Each row can be closed (✕). */
+ * the PC, or where it landed on the PC. Finished rows can be closed. */
 import React, { useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Text from "./AppText";
-import { COLORS } from "./components";
+import Button from "./Button";
+import { useT } from "./i18n";
+import { PressScale } from "./motion";
+import { COLORS } from "./theme";
 import { dismissTransfer, openReceived, saveReceived, useTransfers } from "./filexfer";
 
 function fmtSize(b) {
@@ -15,6 +18,7 @@ function fmtSize(b) {
 }
 
 function Row({ tr }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const waiting = tr.status === "waiting";
   const active = waiting || tr.status === "sending" || tr.status === "receiving";
@@ -24,49 +28,49 @@ function Row({ tr }) {
     try {
       await fn(tr);
     } catch (err) {
-      Alert.alert("PC Remote", String(err?.message || err));
+      Alert.alert(tr.name, t(String(err?.message || err)));
     } finally {
       setBusy(false);
     }
   };
   let line;
-  if (tr.status === "error") line = tr.error || "gagal";
-  else if (waiting) line = "Menunggu koneksi ke PC…";
-  else if (active) line = `${tr.dir === "out" ? "Mengirim ke PC" : "Menerima dari PC"} · ${Math.round(pct * 100)}% dari ${fmtSize(tr.size)}`;
-  else if (tr.dir === "out") line = "Tersimpan di PC: Downloads\\PC Remote";
-  else line = tr.saved ? "Tersimpan di HP" : `Diterima · ${fmtSize(tr.size)}`;
+  if (tr.status === "error") line = t(tr.error || "Pengiriman gagal");
+  else if (waiting) line = t("Menunggu PC tersambung");
+  else if (active) {
+    const vars = { pct: Math.round(pct * 100), size: fmtSize(tr.size) };
+    line = tr.dir === "out" ? t("Mengirim ke PC, {pct}% dari {size}", vars) : t("Menerima dari PC, {pct}% dari {size}", vars);
+  } else if (tr.dir === "out") line = t("Tersimpan di PC, folder {folder}", { folder: "Downloads\\PC Remote" });
+  else line = tr.saved ? t("Tersimpan di HP") : t("Diterima, {size}", { size: fmtSize(tr.size) });
   return (
     <View style={styles.row}>
-      <MaterialCommunityIcons
-        name={tr.status === "error" ? "alert-circle-outline" : tr.dir === "out" ? "arrow-up-circle-outline" : "arrow-down-circle-outline"}
-        size={20}
-        color={tr.status === "error" ? COLORS.danger : tr.status === "done" ? COLORS.ok : COLORS.text}
-      />
-      <View style={styles.mid}>
-        <Text style={styles.name} numberOfLines={1}>{tr.name}</Text>
-        <Text style={[styles.line, tr.status === "error" && styles.lineErr]} numberOfLines={1}>{line}</Text>
-        {active && !waiting && (
-          <View style={styles.bar}>
-            <View style={[styles.barFill, { width: `${Math.round(pct * 100)}%` }]} />
-          </View>
+      <View style={styles.top}>
+        <MaterialCommunityIcons
+          name={tr.status === "error" ? "alert-circle-outline" : tr.status === "done" ? "check-circle-outline" : tr.dir === "out" ? "arrow-up-circle-outline" : "arrow-down-circle-outline"}
+          size={22}
+          color={tr.status === "error" ? COLORS.dangerSoft : tr.status === "done" ? COLORS.ok : COLORS.text}
+        />
+        <View style={styles.mid} accessibilityLiveRegion={active ? "none" : "polite"}>
+          <Text style={styles.name} numberOfLines={1}>
+            {tr.name}
+          </Text>
+          <Text style={[styles.line, tr.status === "error" && styles.lineErr]}>{line}</Text>
+        </View>
+        {!active && (
+          <PressScale onPress={() => dismissTransfer(tr.id)} style={styles.close} accessibilityLabel={t("Tutup {name}", { name: tr.name })}>
+            <MaterialCommunityIcons name="close" size={20} color={COLORS.muted} />
+          </PressScale>
         )}
       </View>
-      {tr.dir === "in" && tr.status === "done" && (
-        <>
-          <Pressable disabled={busy} onPress={() => run(openReceived)} style={styles.act} hitSlop={4}>
-            <Text style={styles.actText}>Buka</Text>
-          </Pressable>
-          {!tr.saved && (
-            <Pressable disabled={busy} onPress={() => run(saveReceived)} style={[styles.act, styles.actMain]} hitSlop={4}>
-              <Text style={[styles.actText, styles.actMainText]}>Simpan</Text>
-            </Pressable>
-          )}
-        </>
+      {active && !waiting && (
+        <View style={styles.bar} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(pct * 100) }}>
+          <View style={[styles.barFill, { width: `${Math.round(pct * 100)}%` }]} />
+        </View>
       )}
-      {!active && (
-        <Pressable onPress={() => dismissTransfer(tr.id)} hitSlop={8} accessibilityLabel="Tutup">
-          <MaterialCommunityIcons name="close" size={16} color={COLORS.muted} />
-        </Pressable>
+      {tr.dir === "in" && tr.status === "done" && (
+        <View style={styles.acts}>
+          <Button label={t("Buka")} disabled={busy} onPress={() => run(openReceived)} style={styles.flex} />
+          {!tr.saved && <Button label={t("Simpan ke HP")} disabled={busy} onPress={() => run(saveReceived)} style={styles.flex} />}
+        </View>
       )}
     </View>
   );
@@ -85,16 +89,16 @@ export default function TransferPanel({ style }) {
 }
 
 const styles = StyleSheet.create({
-  box: { backgroundColor: "rgba(9,9,11,0.96)", borderRadius: 14, borderWidth: 1, borderColor: COLORS.line, paddingVertical: 4, paddingHorizontal: 10 },
-  row: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 },
+  box: { backgroundColor: COLORS.card, borderRadius: 16, borderWidth: 1, borderColor: COLORS.hi, paddingVertical: 4, paddingLeft: 16, paddingRight: 8 },
+  row: { gap: 8, paddingVertical: 8 },
+  top: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
   mid: { flex: 1, minWidth: 0, gap: 2 },
-  name: { color: COLORS.text, fontSize: 13, fontWeight: "600" },
-  line: { color: COLORS.muted, fontSize: 11 },
-  lineErr: { color: COLORS.danger },
-  bar: { height: 4, borderRadius: 2, backgroundColor: COLORS.chip, overflow: "hidden", marginTop: 2 },
-  barFill: { height: 4, borderRadius: 2, backgroundColor: COLORS.text },
-  act: { height: 30, paddingHorizontal: 10, borderRadius: 8, backgroundColor: COLORS.chip, alignItems: "center", justifyContent: "center" },
-  actMain: { backgroundColor: COLORS.fill },
-  actText: { color: COLORS.text, fontSize: 12, fontWeight: "700" },
-  actMainText: { color: COLORS.onFill },
+  name: { color: COLORS.text, fontSize: 14, fontWeight: "500" },
+  line: { color: COLORS.muted, fontSize: 12, lineHeight: 16 },
+  lineErr: { color: COLORS.dangerSoft },
+  close: { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  bar: { height: 4, borderRadius: 2, backgroundColor: COLORS.hi, overflow: "hidden", marginRight: 8 },
+  barFill: { height: 4, borderRadius: 2, backgroundColor: COLORS.fill },
+  acts: { flexDirection: "row", gap: 8, paddingRight: 8 },
+  flex: { flex: 1 },
 });

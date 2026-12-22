@@ -42,7 +42,7 @@ export function accelGain(speed) {
 }
 
 const ZOOM_LABEL = { 1: "Zoom in di PC", "-1": "Zoom out di PC" };
-const PAN_LABEL = "Scroll / geser";
+const PAN_LABEL = "Menggulir";
 const DRAG_LABEL = "Menyeret";
 const SWIPE3_LABEL = { up: "Task View", down: "Desktop", side: "Pindah aplikasi" };
 // releases every key of either step combo (shift too, harmless if only right steps were held)

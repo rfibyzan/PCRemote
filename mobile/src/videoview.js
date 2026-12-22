@@ -83,7 +83,7 @@ function VideoLayer({ enabled = true, onPacket, onActive }) {
       errorsRef.current += 1;
       if (errorsRef.current >= 3) {
         errorsRef.current = 0;
-        videoFailed(`decoder HP gagal: ${String(e?.nativeEvent?.message || "").slice(0, 80)}`);
+        videoFailed(`Dekoder video di HP gagal: ${String(e?.nativeEvent?.message || "").slice(0, 80)}`);
       }
     }
   }, []);

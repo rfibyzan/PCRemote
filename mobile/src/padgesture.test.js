@@ -106,7 +106,7 @@ function startTwo(g, ax, ay, bx, by, now = 0) { g.start([P(1, ax, ay)], now); re
   const s = of(acts, "scroll");
   t("pan lock ignores spread", s.length > 0 && of(acts, "zoom").length === 0 && Math.abs(sum(s, "dy") + 75) < 1e-9 && Math.abs(sum(s, "dx")) < 1e-9, acts);
   const labels = of(acts, "label");
-  t("pan label once, cleared at end", labels.length === 2 && labels[0].text === "Scroll / geser" && labels[1].text === null, labels);
+  t("pan label once, cleared at end", labels.length === 2 && labels[0].text === "Menggulir" && labels[1].text === null, labels);
 }
 {
   const g = createPadGesture();
