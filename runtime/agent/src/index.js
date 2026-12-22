@@ -415,7 +415,7 @@ function helloPayload() {
     lan: state.lan,
     port: state.port,
     // Lets the phone tell an old agent apart from a failing feature.
-    features: ["winThumbs", "winMax", "apps", "settings", "lan", "audio", "zoom", "held"],
+    features: ["winThumbs", "winMax", "apps", "settings", "lan", "audio", "zoom", "held", "keys"],
     // Release tag ("v1.3.0"), "" in a git checkout: the phone compares it
     // with its own version and suggests updating the app.
     version: agentVersion(),

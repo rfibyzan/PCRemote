@@ -62,17 +62,44 @@ export function padRows(control) {
 }
 
 const KEY_GAP = 6;
-const HISTORY_H = 44;
 const TARGET = 44; // smallest touch target
 
-/** TYPE: main button, two key rows, and the history when it still fits. */
+/**
+ * TYPE: five rows of keys, four on a shorter phone. The main button is one of
+ * the keys; the text field takes the place of the first row. On a very short
+ * phone the main button sits over two key rows, and the first of those flips.
+ */
 export function typeRows(control) {
-  const withHistory = control - HISTORY_H - GAP * 2 - KEY_GAP; // main + 2 key rows
-  const history = withHistory >= TARGET * 3;
-  const rest = history ? withHistory : control - GAP - KEY_GAP;
-  const row = Math.min(56, Math.floor(rest / 3));
-  // Left-over pixels go to the space above the keys, never to a stretched row.
-  return { main: row, key: row, keyGap: KEY_GAP, history: history ? HISTORY_H : 0, gap: GAP };
+  const fit = (n) => Math.floor((control - KEY_GAP * (n - 1)) / n);
+  const rows = [5, 4].find((n) => fit(n) >= TARGET) || 2;
+  const row = Math.min(56, rows > 2 ? fit(rows) : Math.floor((control - GAP - KEY_GAP) / 3));
+  return { main: row, key: row, rows, keyGap: KEY_GAP, gap: rows > 2 ? KEY_GAP : GAP };
+}
+
+const one = (...ids) => ids.map((id) => [id, 1]);
+const TOP = one("esc", "home", "end", "pgup", "pgdn", "ins", "del");
+const BOTTOM = one("ctrl", "win", "alt", "left", "up", "down", "right");
+
+/**
+ * TYPE key rows as [id, columns], placed like a laptop keyboard in 7 columns.
+ * A list of ids is a stack: those keys lie under each other and make the row
+ * two rows high. "main" (the button that opens the phone keyboard) lies where
+ * the letters are. `field`: the text field is open, on a row of its own above
+ * the keys, so "main" and the button that opens the field are left out.
+ */
+export function typeKeys(rows, page = "A", field = false) {
+  if (rows === 5)
+    return [
+      [["esc", 2], ...one("home", "end", "ins"), ["del", 2]],
+      field ? [["tab", 2], ["caps", 1], ["bksp", 2], ["enter", 2]] : [[["tab", "caps"], 1], ["main", 4], [["bksp", "enter"], 2]],
+      field ? [["shift", 3], ...one("paste", "pgup", "up", "pgdn")] : [["shift", 2], ...one("paste", "field", "pgup", "up", "pgdn")],
+      one("ctrl", "win", "alt", "space", "left", "down", "right"),
+    ];
+  if (rows === 4)
+    return field
+      ? [TOP, [...one("tab", "shift", "paste"), ["bksp", 2], ["enter", 2]], BOTTOM]
+      : [TOP, [["tab", 1], ["main", 4], ["bksp", 2]], [["shift", 2], ...one("paste", "field"), ["enter", 3]], BOTTOM];
+  return [page === "B" ? one("home", "end", "pgup", "pgdn", "ins", "more", "del") : one("esc", "tab", "shift", "paste", "bksp", "more", "enter"), BOTTOM];
 }
 
 /** WIN: section tabs over two rows of tiles. */

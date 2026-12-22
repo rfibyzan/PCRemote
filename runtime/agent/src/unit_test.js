@@ -166,6 +166,19 @@ function testKeys() {
   }
   pass("arrow/nav keys are extended");
 
+  // Sent as virtual keys: their scancodes are shared (Num Lock and Pause,
+  // numpad 7 and Home) or missing from MapVirtualKey.
+  const SCANCODE = 0x0008;
+  const byVk = { printscreen: [0x2c, 0x37, true], pause: [0x13, 0x45, false], numlock: [0x90, 0x45, true], scrolllock: [0x91, 0x46, false], num0: [0x60, 0x52, false], num7: [0x67, 0x47, false], numadd: [0x6b, 0x4e, false], numsub: [0x6d, 0x4a, false], nummul: [0x6a, 0x37, false], numdiv: [0x6f, 0x35, true], numdec: [0x6e, 0x53, false] };
+  for (const [name, [vk, scan, extended]] of Object.entries(byVk)) {
+    const info = describeKey(name);
+    assert(info && info.vk === vk && info.scan === scan && info.extended === extended && !(info.flagsDown & SCANCODE), `${name} ${JSON.stringify(info)}`);
+  }
+  for (let i = 0; i <= 9; i += 1) assert(describeKey(`num${i}`)?.vk === 0x60 + i, `num${i}`);
+  assert(describeKey("apps").vk === 0x5d && describeKey("caps").vk === 0x14, "menu and caps lock keys");
+  assert(comboPlan(["win", "printscreen"]).map((p) => p.vk).join() === "91,44", "win+printscreen");
+  pass("PrintScreen, lock keys and numpad resolve");
+
   assert(describeKey("ctrl") && describeKey("shift") && describeKey("esc") && describeKey("enter"), "common keys");
   assert(describeKey("w") && describeKey("a") && describeKey("s") && describeKey("d"), "wasd");
   assert(describeKey("up") && describeKey("left") && describeKey("space"), "arrows/space");

@@ -11,10 +11,11 @@
  * control area under the viewer.
  */
 import React, { useEffect, useState } from "react";
-import { Alert, Image, ScrollView, StyleSheet, View } from "react-native";
+import { Image, ScrollView, StyleSheet, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Animated, { FadeIn } from "react-native-reanimated";
 import ActionMenu, { pressPoint } from "./ActionMenu";
+import { askConfirm } from "./dialog";
 import Text, { CAP } from "./AppText";
 import { useT } from "./i18n";
 import { MOTION, PressScale } from "./motion";
@@ -77,14 +78,7 @@ export default function WindowThumbBar({ activeId = null, onFocus, onStream, onC
       return;
     }
     if (a === "close") {
-      Alert.alert(t("Tutup jendela {name}?", { name: tileName(w) }), w.title, [
-        { text: t("Batal"), style: "cancel" },
-        {
-          text: t("Tutup jendela"),
-          style: "destructive",
-          onPress: () => send(msg.winAct(w.id, "close")),
-        },
-      ]);
+      askConfirm({ title: t("Tutup jendela {name}?", { name: tileName(w) }), body: w.title, action: t("Tutup jendela"), onConfirm: () => send(msg.winAct(w.id, "close")) });
       return;
     }
     send(msg.winAct(w.id, a));

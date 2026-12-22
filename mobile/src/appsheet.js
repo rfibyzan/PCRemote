@@ -10,13 +10,14 @@
  * once; the refresh button rescans.
  */
 import React, { useEffect, useMemo, useState } from "react";
-import { Alert, FlatList, Image, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from "react-native";
+import { FlatList, Image, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { File, Paths } from "expo-file-system";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ActionMenu, { pressPoint } from "./ActionMenu";
+import { showMessage } from "./dialog";
 import Text from "./AppText";
 import Sheet, { SheetHead, SheetTool } from "./Sheet";
 import { tr as say, useT } from "./i18n";
@@ -153,7 +154,7 @@ export default function AppSheet({ visible, onClose, onOpened }) {
         setError(typeof e.error === "string" ? e.error : e.error ? "?" : "");
       }
       if (e.t === "appOpen" && e.ok === false) {
-        Alert.alert(say("Aplikasi tidak bisa dibuka"), say("Aplikasi ini sudah tidak ada di PC. Muat ulang daftarnya."));
+        showMessage({ title: say("Aplikasi tidak bisa dibuka"), body: say("Aplikasi ini sudah tidak ada di PC. Muat ulang daftarnya.") });
       }
     });
     if (!oldAgent) load(false);

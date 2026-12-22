@@ -115,11 +115,17 @@ const VK = {
   up: 0x26,
   right: 0x27,
   down: 0x28,
+  printscreen: 0x2c,
   insert: 0x2d,
   delete: 0x2e,
   win: 0x5b,
   rwin: 0x5c,
   apps: 0x5d,
+  nummul: 0x6a,
+  numadd: 0x6b,
+  numsub: 0x6d,
+  numdec: 0x6e,
+  numdiv: 0x6f,
   f1: 0x70,
   f2: 0x71,
   f3: 0x72,
@@ -132,6 +138,8 @@ const VK = {
   f10: 0x79,
   f11: 0x7a,
   f12: 0x7b,
+  numlock: 0x90,
+  scrolllock: 0x91,
   lshift: 0xa0,
   rshift: 0xa1,
   lctrl: 0xa2,
@@ -170,6 +178,7 @@ for (let i = 0; i < 26; i += 1) {
 }
 for (let i = 0; i <= 9; i += 1) {
   NAMED_KEYS.set(String(i), 0x30 + i);
+  NAMED_KEYS.set(`num${i}`, 0x60 + i);
 }
 for (const [ch, vk] of [
   ["-", 0xbd],
@@ -203,6 +212,25 @@ const EXTENDED = new Set([
   VK.apps,
   VK.rctrl,
   VK.ralt,
+  VK.printscreen,
+  VK.numlock,
+  VK.numdiv,
+]);
+
+// Sent as virtual keys, not scancodes: Num Lock and Pause share scancode 0x45,
+// a numpad digit's scancode means Home, End, ... while Num Lock is off, and
+// MapVirtualKey has no scancode for Pause. The scancode still goes along.
+const VK_SCAN = new Map([
+  [VK.printscreen, 0x37],
+  [VK.pause, 0x45],
+  [VK.numlock, 0x45],
+  [VK.scrolllock, 0x46],
+  [VK.numdiv, 0x35],
+  [VK.nummul, 0x37],
+  [VK.numsub, 0x4a],
+  [VK.numadd, 0x4e],
+  [VK.numdec, 0x53],
+  ...[0x52, 0x4f, 0x50, 0x51, 0x4b, 0x4c, 0x4d, 0x47, 0x48, 0x49].map((scan, i) => [0x60 + i, scan]),
 ]);
 
 const SHELL_KEYS = new Set(["win", "windows", "start", "lwin", "rwin", "alt", "tab"]);
@@ -497,9 +525,10 @@ export function describeKey(name) {
   const key = String(name || "").toLowerCase();
   const vk = NAMED_KEYS.get(key);
   if (!vk) return null;
-  const scan = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) || vk;
+  const byVk = VK_SCAN.has(vk);
+  const scan = byVk ? VK_SCAN.get(vk) : MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) || vk;
   const extended = EXTENDED.has(vk);
-  const flags = KEYEVENTF_SCANCODE | (extended ? KEYEVENTF_EXTENDEDKEY : 0);
+  const flags = (byVk ? 0 : KEYEVENTF_SCANCODE) | (extended ? KEYEVENTF_EXTENDEDKEY : 0);
   return { key, vk, scan, extended, flagsDown: flags, flagsUp: flags | KEYEVENTF_KEYUP, shell: SHELL_KEYS.has(key) };
 }
 

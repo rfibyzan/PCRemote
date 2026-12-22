@@ -3,7 +3,7 @@
  * settings panel. Pure presentation; state lives in GameScreen.
  */
 import React from "react";
-import { Alert, PanResponder, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { PanResponder, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,6 +11,7 @@ import Text, { CAP } from "../AppText";
 import Button from "../Button";
 import StreamSettings from "../StreamSettings";
 import { useT } from "../i18n";
+import { askConfirm } from "../dialog";
 import { MotionPanel, PressScale, popIn } from "../motion";
 import { Card, Row, Segment, Stepper, SwitchRow } from "../settingsui";
 import { COLORS } from "../theme";
@@ -199,10 +200,7 @@ export function SettingsSheet({ layout, onChange, onClose, onReset, onEdit }) {
     });
   const setVisible = (id, visible) => onChange({ ...layout, controls: { ...layout.controls, [id]: { ...layout.controls[id], visible } } });
   const askReset = () =>
-    Alert.alert(t("Kembalikan pengaturan gamepad?"), t("Posisi, ukuran, dan pilihan tombol kembali seperti semula."), [
-      { text: t("Batal"), style: "cancel" },
-      { text: t("Kembalikan"), style: "destructive", onPress: onReset },
-    ]);
+    askConfirm({ title: t("Kembalikan pengaturan gamepad?"), body: t("Posisi, ukuran, dan pilihan tombol kembali seperti semula."), action: t("Kembalikan"), onConfirm: onReset });
   // Landscape edge-to-edge: keep clear of the nav bar and the camera cutout.
   const insets = useSafeAreaInsets();
   const pad = { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 8, paddingLeft: insets.left + 8, paddingRight: insets.right + 8 };
