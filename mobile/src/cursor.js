@@ -32,9 +32,18 @@ export function cursorPixels(cx, cy, vw, vh, fw, fh, crop) {
   };
 }
 
+/** Thin dark line around the white ring, so it shows on white pages too. */
+export function RingEdge() {
+  return <View pointerEvents="none" style={styles.edge} />;
+}
+
 export function CursorDot({ x, y }) {
   if (x == null || y == null) return null;
-  return <View pointerEvents="none" style={[styles.ring, { left: x - RING / 2, top: y - RING / 2 }]} />;
+  return (
+    <View pointerEvents="none" style={[styles.ring, { left: x - RING / 2, top: y - RING / 2 }]}>
+      <RingEdge />
+    </View>
+  );
 }
 
 /** Client-side stream metering (no agent change): counts JPEG bytes seen by
@@ -106,7 +115,11 @@ function AnimatedDot({ x, y, shown }) {
     opacity: shown.value ? 1 : 0,
     transform: [{ translateX: x.value - RING / 2 }, { translateY: y.value - RING / 2 }],
   }));
-  return <Animated.View pointerEvents="none" style={[styles.ring, styles.ringOrigin, style]} />;
+  return (
+    <Animated.View pointerEvents="none" style={[styles.ring, styles.ringOrigin, style]}>
+      <RingEdge />
+    </Animated.View>
+  );
 }
 
 /**
@@ -194,4 +207,6 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
   ringOrigin: { left: 0, top: 0 },
+  // Children start inside the 2 px border: -3 puts this just outside it.
+  edge: { position: "absolute", left: -3, top: -3, right: -3, bottom: -3, borderRadius: RING / 2 + 1, borderWidth: 1, borderColor: "rgba(9,9,11,0.7)" },
 });

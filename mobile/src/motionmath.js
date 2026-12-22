@@ -6,6 +6,7 @@ export const MOTION = {
   ease: [0.22, 1, 0.36, 1], // cubic-bezier
   pressMs: 150,
   pressScale: 0.96,
+  clickScale: 0.6, // cursor ring while a mouse button is down
   moveMs: 250, // sliding highlight, switch thumb, icon and text swaps
   openMs: 250, // menus and dialogs
   closeMs: 150,

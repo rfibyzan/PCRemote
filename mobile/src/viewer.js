@@ -42,10 +42,12 @@ import { MOTION, MotionView, PressScale, useLatched } from "./motion";
 import VideoLayer from "./videoview";
 import { isVideoActive } from "./video";
 import { LagBanner, getSel, setSel, useMonitorSource, useSel } from "./controls";
-import { trackFrameBytes } from "./cursor";
+import { RingEdge, trackFrameBytes } from "./cursor";
 import { EdgeRail, sendSwipeScroll } from "./scrollbar";
 import { msg } from "./protocol";
 import { pointerIcon } from "./pointer";
+import { AIM_MS, isOldSpot } from "./press";
+import { pressLook, usePressRing } from "./pressring";
 import { addListener, getStatus, send, useConnectionStatus } from "./connection";
 import StreamSheet from "./StreamSheet";
 import ViewerHeader from "./viewerheader";
@@ -422,6 +424,10 @@ export default function ViewerPanel({ active = "" }) {
   // {shape, local} from the PC agent ({t:"ptr"}); null on old agents.
   const [ptr, setPtr] = useState(null);
   const curRef = useRef(null);
+  const reportedRef = useRef(null); // last cursor spot the PC sent
+  const aimRef = useRef(null); // see aimCursor
+  const press = usePressRing();
+  const { p: pressP, reduce: pressFlat } = press;
   const [stalled, setStalled] = useState(false);
   const stallTimer = useRef(null);
   const focusGen = useRef(0);
@@ -563,6 +569,7 @@ export default function ViewerPanel({ active = "" }) {
           };
         }
         cancelPad();
+        press.reset();
         vTouch.current = null;
       } else if (event.t === "hello") {
         cancelPad();
@@ -574,7 +581,7 @@ export default function ViewerPanel({ active = "" }) {
         heldAtDrop.current = null;
         if (held) {
           let sent = true;
-          for (const b of held.btns) sent = send(msg.click(b, false, true)) && sent;
+          for (const b of held.btns) sent = sendMouse(msg.click(b, false, true)) && sent;
           if (held.alt) sent = send(msg.combo(["alt", "shift"], false, true)) && sent;
           if (!sent) heldAtDrop.current = held; // still offline: try again on the next hello
         }
@@ -683,8 +690,31 @@ export default function ViewerPanel({ active = "" }) {
     }, []),
   );
 
+  /** Every mouse button message goes through here: the ring shows the press. */
+  function sendMouse(m) {
+    const ok = send(m);
+    if (!ok) return ok;
+    if (m.t === "abs" || (m.t === "drag" && m.phase === "start")) aimCursor(m.x, m.y);
+    press.sent(m);
+    return ok;
+  }
+
+  // A tap on the stream moves the PC cursor to the finger. The ring goes there
+  // at once, so the press shows where it happens and not at the old spot.
+  function aimCursor(x, y) {
+    if (reportedRef.current) aimRef.current = { ...reportedRef.current, until: Date.now() + AIM_MS };
+    placeCursor(x, y);
+  }
+
   function feedCursor(x, y) {
     if (typeof x !== "number" || typeof y !== "number") return;
+    reportedRef.current = { x, y };
+    if (isOldSpot(aimRef.current, x, y, Date.now())) return;
+    aimRef.current = null;
+    placeCursor(x, y);
+  }
+
+  function placeCursor(x, y) {
     const p = curRef.current;
     if (p && Math.abs(p.x - x) < 0.004 && Math.abs(p.y - y) < 0.004) return;
     const n = { x, y };
@@ -1127,7 +1157,8 @@ export default function ViewerPanel({ active = "" }) {
     const fit = fitCanvas(vw, vh, aspectS.value);
     const p = monitorToView(curX.value, curY.value, { s: camS.value, tx: camX.value, ty: camY.value }, fit, vw, vh);
     const vis = p.x >= -RING && p.x <= vw + RING && p.y >= -RING && p.y <= vh + RING;
-    return { opacity: vis ? 1 : 0, transform: [{ translateX: p.x - RING / 2 }, { translateY: p.y - RING / 2 }] };
+    const look = pressLook(pressP.value, pressFlat);
+    return { opacity: vis ? 1 : 0, backgroundColor: look.fill, transform: [{ translateX: p.x - RING / 2 }, { translateY: p.y - RING / 2 }, { scale: look.scale }] };
   });
 
   // Edge arrow: where the off-view cursor is, null while it shows in view,
@@ -1219,7 +1250,7 @@ export default function ViewerPanel({ active = "" }) {
       applyCamInstant(next);
       requestRegion(true);
       const m = mapToMonitor(t.px, t.py);
-      if (m) send(msg.drag("move", m.x, m.y, clickBtnRef.current));
+      if (m) sendMouse(msg.drag("move", m.x, m.y, clickBtnRef.current));
     }, 16);
   }
 
@@ -1229,7 +1260,7 @@ export default function ViewerPanel({ active = "" }) {
     if (!g) return noteBlocked();
     const r = retRef.current;
     const v = viewToMonitor(g.vw / 2 + r.x, g.vh / 2 + r.y, camRef.current, g.fit, g.vw, g.vh);
-    send(msg.abs(clamp01(v.x), clamp01(v.y), btn || clickBtnRef.current));
+    sendMouse(msg.abs(clamp01(v.x), clamp01(v.y), btn || clickBtnRef.current));
     noteTypePoint(clamp01(v.x), clamp01(v.y));
   }
 
@@ -1366,7 +1397,7 @@ export default function ViewerPanel({ active = "" }) {
       // Rare: the drag had already started. Finish it where it is so the PC
       // button is never left down.
       const m = mapToMonitor(st.px ?? st.x, st.py ?? st.y);
-      if (m) send(msg.drag("end", m.x, m.y, clickBtnRef.current));
+      if (m) sendMouse(msg.drag("end", m.x, m.y, clickBtnRef.current));
       st.dragging = false;
     }
     stopEdgePan();
@@ -1402,12 +1433,12 @@ export default function ViewerPanel({ active = "" }) {
         noteBlocked();
         return;
       }
-      send(msg.drag("start", m.x, m.y, clickBtnRef.current));
+      sendMouse(msg.drag("start", m.x, m.y, clickBtnRef.current));
     }
     if (st.dragging) {
       const m = mapToMonitor(p.x, p.y);
       if (!m) return;
-      send(msg.drag("move", m.x, m.y, clickBtnRef.current));
+      sendMouse(msg.drag("move", m.x, m.y, clickBtnRef.current));
       updateEdgePan(st);
     }
   }
@@ -1440,7 +1471,7 @@ export default function ViewerPanel({ active = "" }) {
       const ey = st.py ?? st.y;
       const m = mapToMonitor(ex, ey);
       if (m) {
-        send(msg.drag("end", m.x, m.y, clickBtnRef.current));
+        sendMouse(msg.drag("end", m.x, m.y, clickBtnRef.current));
         noteTypePoint(m.x, m.y);
       }
       try {
@@ -1456,7 +1487,7 @@ export default function ViewerPanel({ active = "" }) {
         noteBlocked();
         return;
       }
-      send(msg.abs(m.x, m.y, clickBtnRef.current));
+      sendMouse(msg.abs(m.x, m.y, clickBtnRef.current));
       noteTypePoint(m.x, m.y);
       // Record for double/triple-tap: 2nd quick tap = word select
       // (double-click), 3rd = line select. A 2nd tap that moves becomes a
@@ -1541,16 +1572,16 @@ export default function ViewerPanel({ active = "" }) {
       // A held Klik button owns the mouse: pad taps must not click through
       // (a click would release it), and a tap-and-drag stays out of its way.
       else if (a.type === "click") {
-        if (!dragRef.current) send(msg.click(a.btn, true, true));
+        if (!dragRef.current) sendMouse(msg.click(a.btn, true, true));
       } else if (a.type === "down") {
         if (!dragRef.current) {
           padEngineDown.current = a.btn;
-          send(msg.click(a.btn, true, false));
+          sendMouse(msg.click(a.btn, true, false));
         }
       } else if (a.type === "up") {
         if (padEngineDown.current === a.btn) {
           padEngineDown.current = null;
-          send(msg.click(a.btn, false, true));
+          sendMouse(msg.click(a.btn, false, true));
         }
       }
     }
@@ -1631,7 +1662,7 @@ export default function ViewerPanel({ active = "" }) {
     if (dragRef.current) releaseHoldSilent();
     dragRef.current = btn;
     setPressedBtn(btn);
-    send(msg.click(btn, true, false));
+    sendMouse(msg.click(btn, true, false));
     holdTimer.current = setTimeout(() => {
       holdTimer.current = null;
       if (dragRef.current === btn) setHeldBtn(btn);
@@ -1658,7 +1689,7 @@ export default function ViewerPanel({ active = "" }) {
         accessibilityLabel={name}
         accessibilityActions={A11Y_ACTIVATE}
         onAccessibilityAction={(e) => {
-          if (e.nativeEvent.actionName === "activate") send(msg.click(btn, true, true));
+          if (e.nativeEvent.actionName === "activate") sendMouse(msg.click(btn, true, true));
         }}
       >
         {icon ? (
@@ -1684,7 +1715,7 @@ export default function ViewerPanel({ active = "" }) {
     if (btn) {
       dragRef.current = false;
       try {
-        send(msg.click(btn, false, true));
+        sendMouse(msg.click(btn, false, true));
       } catch {
         // teardown is best-effort
       }
@@ -1996,6 +2027,7 @@ export default function ViewerPanel({ active = "" }) {
               pointerEvents="none"
               style={[styles.ring, ptr?.local && styles.ringLocal, ptr?.shape === "none" && styles.ringHidden, ringStyle]}
             >
+              <RingEdge />
               {!!pointerIcon(ptr?.shape) && (
                 <MaterialCommunityIcons name={pointerIcon(ptr?.shape)} size={14} color={COLORS.text} style={styles.ringIcon} />
               )}
