@@ -1,8 +1,12 @@
 /**
- * Opt-in H.264 screen stream (beta). JPEG stays the default.
+ * H.264 / HEVC screen stream, with JPEG as the fallback.
  *
- * Phone -> {t:"video", on:true, fps?, kbps?, width?}
- * Agent -> {t:"videoState", on, codec:"h264", encoder, capture, w, h, mon, reason?}
+ * Phone -> {t:"video", on:true, fps?, kbps?, width?, hevcWidth?}
+ *          hevcWidth = this phone decodes HEVC, and the width to use then.
+ *          HEVC is tried first; without it, or without a working HEVC
+ *          encoder on this PC, the phone gets H.264.
+ * Agent -> {t:"videoState", on, codec:"h264"|"hevc", encoder, capture, w, h, mon, reason?}
+ *          sent again when codec, encoder or size changes mid-stream.
  *          encoder is the status label, e.g. "ddagrab+h264_nvenc".
  *       -> binary "PV" frames: 16-byte header (videoenc.js) + one Annex-B AU
  *
@@ -21,9 +25,10 @@
 import { execFile, spawn } from "node:child_process";
 import { findFfmpeg } from "./webcam.js";
 import {
-  ENCODER_CANDIDATES,
   buildCaptureArgs,
   chooseCapture,
+  codecOf,
+  encoderCandidates,
   ffmpegHasDdagrab,
   streamLabel,
   buildProbeArgs,
@@ -43,7 +48,7 @@ const ddaCache = new Map(); // bin -> Promise<boolean>
 export const DDA_FIRST_FRAME_MS = 5000;
 
 /** Does this ffmpeg build have the ddagrab source (ffmpeg >= 6.1, Windows)? Probed once per binary. */
-function probeDdagrab(bin) {
+function probeDdagrab(bin, execFile) {
   if (!ddaCache.has(bin)) {
     ddaCache.set(
       bin,
@@ -57,7 +62,7 @@ function probeDdagrab(bin) {
   return ddaCache.get(bin);
 }
 
-function probeEncoder(bin, encoder) {
+function probeEncoder(bin, encoder, execFile) {
   const key = `${bin}|${encoder}`;
   if (!probeCache.has(key)) {
     probeCache.set(
@@ -72,18 +77,20 @@ function probeEncoder(bin, encoder) {
   return probeCache.get(key);
 }
 
-/** First encoder after `skip` (a Set of names) that passes the probe. */
-async function pickEncoder(bin, skip) {
+/** First encoder for this request after `skip` (a Set of names) that passes the probe. */
+async function pickEncoder(bin, req, skip, execFile) {
   const forced = String(process.env.PCREMOTE_H264_ENCODER || "").trim();
-  const list = forced ? [forced] : ENCODER_CANDIDATES;
-  for (const enc of list) {
+  const usable = forced && (codecOf(forced) === "h264" || req.hevcWidth);
+  for (const enc of usable ? [forced] : encoderCandidates(req)) {
     if (skip.has(enc)) continue;
-    if (await probeEncoder(bin, enc)) return enc;
+    if (await probeEncoder(bin, enc, execFile)) return enc;
   }
   return "";
 }
 
-export function createVideoManager({ monitorFor, cursorFor, dxgiOutputs = () => [], onAu = () => {}, onStart = () => {}, log = () => {} }) {
+export function createVideoManager({ monitorFor, cursorFor, dxgiOutputs = () => [], onAu = () => {}, onStart = () => {}, log = () => {}, deps = {} }) {
+  const run = { execFile, spawn, findFfmpeg, ...deps };
+
   function sendJson(ws, obj) {
     if (ws.readyState === 1) ws.send(JSON.stringify(obj));
   }
@@ -97,6 +104,8 @@ export function createVideoManager({ monitorFor, cursorFor, dxgiOutputs = () => 
         sig: "",
         gen: 0,
         active: false,
+        codec: "h264", // of the stream that last produced a frame
+        announced: "", // last videoState, to repeat it only when it changed
         starting: false,
         badEnc: new Set(),
         badCap: new Set(),
@@ -133,7 +142,7 @@ export function createVideoManager({ monitorFor, cursorFor, dxgiOutputs = () => 
     const was = v.active || v.starting;
     v.active = false;
     v.starting = false;
-    if (was || reason) sendJson(ws, { t: "videoState", on: false, codec: "h264", ...(reason ? { reason } : {}) });
+    if (was || reason) sendJson(ws, { t: "videoState", on: false, codec: v.codec, ...(reason ? { reason } : {}) });
   }
 
   function fail(ws, reason) {
@@ -145,7 +154,7 @@ export function createVideoManager({ monitorFor, cursorFor, dxgiOutputs = () => 
 
   function sigFor(ws, mon) {
     const v = vs(ws);
-    return `${mon.id}:${mon.left}:${mon.top}:${mon.w}:${mon.h}:${v.req.fps}:${v.req.kbps}:${v.req.maxWidth}`;
+    return `${mon.id}:${mon.left}:${mon.top}:${mon.w}:${mon.h}:${v.req.fps}:${v.req.kbps}:${v.req.maxWidth}:${v.req.hevcWidth || 0}`;
   }
 
   async function start(ws) {
@@ -153,10 +162,10 @@ export function createVideoManager({ monitorFor, cursorFor, dxgiOutputs = () => 
     const gen = ++v.gen;
     killProc(v);
     v.starting = true;
-    const bin = findFfmpeg();
+    const bin = run.findFfmpeg();
     if (!bin) return fail(ws, "ffmpeg tidak ditemukan di PC");
-    const encoder = await pickEncoder(bin, v.badEnc);
-    const ddaSupported = await probeDdagrab(bin);
+    const encoder = await pickEncoder(bin, v.req, v.badEnc, run.execFile);
+    const ddaSupported = await probeDdagrab(bin, run.execFile);
     if (gen !== v.gen || !desired(ws)) return;
     if (!encoder) {
       const last = v.lastWhy ? ` (${v.lastWhy})` : "";
@@ -173,10 +182,11 @@ export function createVideoManager({ monitorFor, cursorFor, dxgiOutputs = () => 
     const plan = chooseCapture({ supported: ddaSupported, bad: v.badCap, rect: mon, outputs, forced: process.env.PCREMOTE_CAPTURE });
     const { args, out, capture } = buildCaptureArgs({ encoder, rect: mon, ...v.req, capture: plan.capture, dda: plan.dda });
     const label = streamLabel(capture, encoder);
+    const codec = codecOf(encoder);
     if (capture !== "ddagrab" && plan.why) log(`video: pakai gdigrab (${plan.why})`);
     let child;
     try {
-      child = spawn(bin, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      child = run.spawn(bin, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     } catch (err) {
       return fail(ws, `ffmpeg gagal jalan: ${err?.message || err}`);
     }
@@ -206,13 +216,19 @@ export function createVideoManager({ monitorFor, cursorFor, dxgiOutputs = () => 
     const demux = createFlvDemuxer((au) => {
       if (gen !== v.gen || ws.readyState !== 1) return;
       produced += 1;
-      if (!v.active) {
-        v.active = true;
-        v.starting = false;
-        sendJson(ws, { t: "videoState", on: true, codec: "h264", encoder: label, capture, w: out.w, h: out.h, mon: mon.id });
+      const isNew = !v.active || v.codec !== codec;
+      const announce = `${label} ${out.w}x${out.h} ${mon.id}`;
+      if (!v.active || v.announced !== announce) {
+        sendJson(ws, { t: "videoState", on: true, codec, encoder: label, capture, w: out.w, h: out.h, mon: mon.id });
+      }
+      v.active = true;
+      v.starting = false;
+      v.codec = codec;
+      v.announced = announce;
+      if (isNew) {
         log(`video: ${label} ${out.w}x${out.h} ${v.req.fps}fps ${v.req.kbps}kbps (monitor ${mon.id})`);
         try {
-          onStart(ws, { capture, encoder: encoderLabel(encoder), label, w: out.w, h: out.h, mon: mon.id });
+          onStart(ws, { codec, capture, encoder: encoderLabel(encoder), label, w: out.w, h: out.h, mon: mon.id });
         } catch {
           // status only
         }
@@ -229,7 +245,7 @@ export function createVideoManager({ monitorFor, cursorFor, dxgiOutputs = () => 
         // cursor is cosmetic
       }
       v.seq = (v.seq + 1) & 0xffff;
-      const header = buildVideoHeader({ mon: mon.id, w: mon.w, h: mon.h, cx: cur.cx, cy: cur.cy, key: au.key, config: au.config, seq: v.seq });
+      const header = buildVideoHeader({ mon: mon.id, w: mon.w, h: mon.h, cx: cur.cx, cy: cur.cy, key: au.key, config: au.config, codec, seq: v.seq });
       try {
         ws.send(Buffer.concat([header, au.data]));
       } catch {
@@ -269,7 +285,7 @@ export function createVideoManager({ monitorFor, cursorFor, dxgiOutputs = () => 
         log(`video: ddagrab gagal (${why}), pindah ke gdigrab`);
         if (v.active) {
           v.active = false;
-          sendJson(ws, { t: "videoState", on: false, codec: "h264", restarting: true });
+          sendJson(ws, { t: "videoState", on: false, codec: v.codec, restarting: true });
         }
         start(ws).catch((err) => fail(ws, String(err?.message || err)));
         return;
@@ -281,7 +297,7 @@ export function createVideoManager({ monitorFor, cursorFor, dxgiOutputs = () => 
         log(`video: ${encoder} gagal (${why}), coba encoder lain`);
         if (v.active) {
           v.active = false;
-          sendJson(ws, { t: "videoState", on: false, codec: "h264", restarting: true });
+          sendJson(ws, { t: "videoState", on: false, codec: v.codec, restarting: true });
         }
         start(ws).catch((err) => fail(ws, String(err?.message || err)));
         return;
@@ -289,7 +305,15 @@ export function createVideoManager({ monitorFor, cursorFor, dxgiOutputs = () => 
       const now = Date.now();
       v.crashes = v.crashes.filter((t) => now - t < 30_000);
       v.crashes.push(now);
-      if (v.crashes.length > 3 || now - startedAt < 1500) return fail(ws, `ffmpeg berhenti: ${why}`);
+      if (v.crashes.length > 3 || now - startedAt < 1500) {
+        if (codec !== "hevc") return fail(ws, `ffmpeg berhenti: ${why}`);
+        // HEVC keeps dying: H.264 gets its own chance before JPEG.
+        v.badEnc.add(encoder);
+        v.crashes = [];
+        log(`video: ${encoder} berhenti (${why}), coba encoder lain`);
+        start(ws).catch((err) => fail(ws, String(err?.message || err)));
+        return;
+      }
       log(`video: ffmpeg berhenti (${why}), mulai ulang`);
       setTimeout(() => {
         if (gen === v.gen && desired(ws)) start(ws).catch((err) => fail(ws, String(err?.message || err)));
@@ -326,7 +350,7 @@ export function createVideoManager({ monitorFor, cursorFor, dxgiOutputs = () => 
         killProc(v);
         v.active = false;
         v.starting = false;
-        sendJson(ws, { t: "videoState", on: false, codec: "h264" });
+        sendJson(ws, { t: "videoState", on: false, codec: v.codec });
         return;
       }
       v.want = true;

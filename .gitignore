@@ -17,6 +17,9 @@ runtime/cloudflared.exe
 # Autostart helper, compiled on the PC (or in release.yml) from PCRemoteStart.cs
 runtime/agent/autostart/*.exe
 runtime/agent/audio/*.exe
+# Built by runtime/agent-rs/build.bat
+runtime/agent/pcremote-agent*.exe
+runtime/agent-rs/target/
 
 # Secrets & signing
 .env

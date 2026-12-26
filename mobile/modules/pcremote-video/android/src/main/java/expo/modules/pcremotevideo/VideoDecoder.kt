@@ -2,6 +2,7 @@ package expo.modules.pcremotevideo
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
 import android.os.Handler
@@ -15,29 +16,28 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Low-latency H.264 decoder: MediaCodec in async mode on its own thread,
+ * Low-latency H.264 / HEVC decoder: MediaCodec in async mode on its own thread,
  * output rendered straight to a Surface the moment it is ready.
  *
- * Input = Annex-B access units. The codec is (re)configured from the SPS/PPS
- * of a keyframe; until a keyframe arrives (start, gap, error) everything else
+ * Input = Annex-B access units. The codec is (re)configured from the parameter
+ * sets of a keyframe, also when the PC switches between HEVC and H.264; until a keyframe arrives (start, gap, error) everything else
  * is dropped, because a P-frame without its reference decodes as garbage.
  * All codec state lives on [thread]; public methods only post to it.
  */
-internal class AvcDecoder(private val emit: (Map<String, Any>) -> Unit) {
-  private class Packet(val data: ByteArray, val ptsUs: Long, val key: Boolean)
+internal class VideoDecoder(private val emit: (Map<String, Any>) -> Unit) {
+  private class Packet(val data: ByteArray, val ptsUs: Long, val key: Boolean, val codec: VideoCodec)
 
   @Volatile var widthHint = 1280
   @Volatile var heightHint = 720
 
-  private val thread = HandlerThread("pcremote-avc").also { it.start() }
+  private val thread = HandlerThread("pcremote-video").also { it.start() }
   private val handler = Handler(thread.looper)
   private val posted = AtomicInteger(0)
 
   // ---- decoder-thread state ----
   private var surface: Surface? = null
   private var codec: MediaCodec? = null
-  private var sps: ByteArray? = null
-  private var pps: ByteArray? = null
+  private var params = ParamSets(VideoCodec.H264)
   private var configuredSps: ByteArray? = null
   private val freeInputs = ArrayDeque<Int>()
   private val pending = ArrayDeque<Packet>()
@@ -90,7 +90,7 @@ internal class AvcDecoder(private val emit: (Map<String, Any>) -> Unit) {
   }
 
   /** Any thread. Returns false when the packet was dropped (decoder backed up). */
-  fun push(data: ByteArray, ptsUs: Long, key: Boolean): Boolean {
+  fun push(data: ByteArray, ptsUs: Long, key: Boolean, codec: VideoCodec): Boolean {
     if (posted.get() > MAX_POSTED && !key) {
       // Gap in the stream: everything until the next keyframe is useless.
       handler.post { waitKey = true }
@@ -99,7 +99,7 @@ internal class AvcDecoder(private val emit: (Map<String, Any>) -> Unit) {
     posted.incrementAndGet()
     handler.post {
       posted.decrementAndGet()
-      onPacket(Packet(data, ptsUs, key))
+      onPacket(Packet(data, ptsUs, key, codec))
     }
     return true
   }
@@ -124,8 +124,7 @@ internal class AvcDecoder(private val emit: (Map<String, Any>) -> Unit) {
   fun reset() {
     handler.post {
       releaseCodec()
-      sps = null
-      pps = null
+      params = ParamSets(params.codec)
       waitKey = true
     }
   }
@@ -143,7 +142,12 @@ internal class AvcDecoder(private val emit: (Map<String, Any>) -> Unit) {
 
   private fun onPacket(p: Packet) {
     if (released) return
-    if (p.key) scanParamSets(p.data)
+    if (p.codec != params.codec) {
+      releaseCodec()
+      params = ParamSets(p.codec)
+      waitKey = true
+    }
+    if (p.key) params.scan(p.data)
     val s = surface
     if (s == null) {
       waitKey = true
@@ -151,11 +155,9 @@ internal class AvcDecoder(private val emit: (Map<String, Any>) -> Unit) {
     }
     if (waitKey && !p.key) return
     if (p.key) {
-      val curSps = sps
-      val curPps = pps
-      if (curSps == null || curPps == null) return
-      if (codec == null || !curSps.contentEquals(configuredSps)) {
-        if (!configure(s, curSps, curPps)) return
+      if (!params.complete) return
+      if (codec == null || !params.sps.contentEquals(configuredSps)) {
+        if (!configure(s)) return
       }
       waitKey = false
       // Older queued frames only add latency once a keyframe is here.
@@ -196,16 +198,16 @@ internal class AvcDecoder(private val emit: (Map<String, Any>) -> Unit) {
     }
   }
 
-  private fun configure(s: Surface, spsNal: ByteArray, ppsNal: ByteArray): Boolean {
+  private fun configure(s: Surface): Boolean {
     releaseCodec()
-    val c = openCodec(s, spsNal, ppsNal, true) ?: openCodec(s, spsNal, ppsNal, false)
+    val c = openCodec(s, true) ?: openCodec(s, false)
     if (c == null) {
       waitKey = true
       emit(mapOf("type" to "error", "message" to "configure failed"))
       return false
     }
     codec = c
-    configuredSps = spsNal
+    configuredSps = params.sps
     freeInputs.clear()
     firstSent = false
     rendered = 0
@@ -222,15 +224,15 @@ internal class AvcDecoder(private val emit: (Map<String, Any>) -> Unit) {
 
   /** A configured (not started) decoder, or null. lowLatency=false retries
    * without the vendor / low-latency keys some decoders reject. */
-  private fun openCodec(s: Surface, spsNal: ByteArray, ppsNal: ByteArray, lowLatency: Boolean): MediaCodec? {
+  private fun openCodec(s: Surface, lowLatency: Boolean): MediaCodec? {
     var created: MediaCodec? = null
     return try {
-      val c = MediaCodec.createDecoderByType(MIME)
+      val c = MediaCodec.createDecoderByType(params.codec.mime)
       created = c
       // Async mode: the callback must be set before configure(); it runs on
       // this decoder thread.
       c.setCallback(callback, handler)
-      c.configure(format(spsNal, ppsNal, c, lowLatency), s, null, 0)
+      c.configure(format(c, lowLatency), s, null, 0)
       c
     } catch (e: Exception) {
       try {
@@ -241,15 +243,15 @@ internal class AvcDecoder(private val emit: (Map<String, Any>) -> Unit) {
     }
   }
 
-  private fun format(spsNal: ByteArray, ppsNal: ByteArray, c: MediaCodec, lowLatency: Boolean): MediaFormat {
-    val f = MediaFormat.createVideoFormat(MIME, widthHint.coerceIn(64, 4096), heightHint.coerceIn(64, 4096))
-    f.setByteBuffer("csd-0", ByteBuffer.wrap(START + spsNal))
-    f.setByteBuffer("csd-1", ByteBuffer.wrap(START + ppsNal))
+  private fun format(c: MediaCodec, lowLatency: Boolean): MediaFormat {
+    val mime = params.codec.mime
+    val f = MediaFormat.createVideoFormat(mime, widthHint.coerceIn(64, 4096), heightHint.coerceIn(64, 4096))
+    params.codecSpecificData().forEachIndexed { i, csd -> f.setByteBuffer("csd-$i", ByteBuffer.wrap(csd)) }
     if (!lowLatency) return f
     f.setInteger(MediaFormat.KEY_PRIORITY, 0) // realtime
     if (Build.VERSION.SDK_INT >= 30) {
       val supported = try {
-        c.codecInfo.getCapabilitiesForType(MIME)
+        c.codecInfo.getCapabilitiesForType(mime)
           .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)
       } catch (_: Exception) {
         false
@@ -289,42 +291,30 @@ internal class AvcDecoder(private val emit: (Map<String, Any>) -> Unit) {
     }
   }
 
-  /** Remember SPS/PPS from an Annex-B keyframe (they precede the slices). */
-  private fun scanParamSets(d: ByteArray) {
-    val n = d.size
-    var i = 0
-    var start = -1
-    while (i + 3 <= n) {
-      if (d[i].toInt() == 0 && d[i + 1].toInt() == 0 && d[i + 2].toInt() == 1) {
-        if (start >= 0) takeNal(d, start, i)
-        start = i + 3
-        if (start < n) {
-          val type = d[start].toInt() and 0x1f
-          if (type in 1..5) return // first slice: no parameter sets after this
-        }
-        i += 3
-      } else {
-        i += 1
-      }
-    }
-    if (start in 0 until n) takeNal(d, start, n)
-  }
-
-  private fun takeNal(d: ByteArray, start: Int, endExclusive: Int) {
-    var end = endExclusive
-    // A 4-byte start code leaves one zero at the end of the previous NAL.
-    while (end > start && d[end - 1].toInt() == 0) end -= 1
-    if (end <= start) return
-    when (d[start].toInt() and 0x1f) {
-      7 -> sps = d.copyOfRange(start, end)
-      8 -> pps = d.copyOfRange(start, end)
-    }
-  }
-
   companion object {
-    private const val MIME = "video/avc"
     private const val MAX_POSTED = 12
     private const val MAX_PENDING = 8
-    private val START = byteArrayOf(0, 0, 0, 1)
+
+    /** A hardware HEVC decoder for 1080p60. In software HEVC would cost more
+     * battery and time than the data it saves. */
+    val hevcSupported: Boolean by lazy {
+      try {
+        val mime = VideoCodec.HEVC.mime
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+          !info.isEncoder &&
+            info.supportedTypes.any { it.equals(mime, ignoreCase = true) } &&
+            isHardware(info) &&
+            info.getCapabilitiesForType(mime).videoCapabilities?.areSizeAndRateSupported(1920, 1080, 60.0) == true
+        }
+      } catch (_: Throwable) {
+        false
+      }
+    }
+
+    private fun isHardware(info: MediaCodecInfo): Boolean {
+      if (Build.VERSION.SDK_INT >= 29) return info.isHardwareAccelerated
+      val name = info.name.lowercase()
+      return !name.startsWith("omx.google.") && !name.startsWith("c2.android.")
+    }
   }
 }

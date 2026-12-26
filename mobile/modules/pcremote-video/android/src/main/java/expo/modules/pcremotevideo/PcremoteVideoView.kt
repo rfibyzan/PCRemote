@@ -21,7 +21,7 @@ class PcremoteVideoView(context: Context, appContext: AppContext) :
   private var streamId = 0
   private var surface: Surface? = null
 
-  internal val decoder = AvcDecoder { event ->
+  internal val decoder = VideoDecoder { event ->
     // Decoder thread -> UI thread before talking to React.
     post { onVideoEvent(event) }
   }

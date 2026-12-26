@@ -1,7 +1,9 @@
 // node src/videoproto.test.js
 import assert from "node:assert/strict";
 import {
+  HEVC_FIRST_FRAME_MS,
   REMOTE_KBPS_CAP,
+  createFirstFrameWatch,
   fmtKbps,
   fpsValue,
   isRemote,
@@ -24,7 +26,7 @@ assert.equal(wireLink("tailscale"), "remote");
 assert.equal(wireLink("wifi"), "wifi");
 assert.equal(wireLink(""), "");
 
-function header({ mon = 0, all = false, w = 1920, h = 1080, cx = 0.5, cy = 0.25, key = false, config = false, seq = 7 }) {
+function header({ mon = 0, all = false, w = 1920, h = 1080, cx = 0.5, cy = 0.25, key = false, config = false, codec = 0, seq = 7 }) {
   const b = new Uint8Array(16);
   const v = new DataView(b.buffer);
   b[0] = 0x50;
@@ -36,6 +38,7 @@ function header({ mon = 0, all = false, w = 1920, h = 1080, cx = 0.5, cy = 0.25,
   v.setUint16(8, Math.round(cx * 10000), true);
   v.setUint16(10, Math.round(cy * 10000), true);
   b[12] = (key ? 1 : 0) | (config ? 2 : 0);
+  b[13] = codec;
   v.setUint16(14, seq, true);
   return b;
 }
@@ -61,6 +64,12 @@ function header({ mon = 0, all = false, w = 1920, h = 1080, cx = 0.5, cy = 0.25,
   assert.equal(q.w, 1920);
   assert.deepEqual([...q.data], au);
   assert.equal(parseVideoPacket(new Uint8Array([...header({ all: true }), 1]).buffer).mon, "all");
+}
+{
+  // byte 13 names the codec; agents before HEVC send 0
+  const pkt = (codec) => parseVideoPacket(new Uint8Array([...header({ codec }), 1]).buffer);
+  assert.equal(pkt(0).codec, "h264");
+  assert.equal(pkt(1).codec, "hevc");
 }
 {
   const jpeg = new Uint8Array(32);
@@ -93,6 +102,38 @@ function header({ mon = 0, all = false, w = 1920, h = 1080, cx = 0.5, cy = 0.25,
   assert.deepEqual(videoParams({ q: "high" }, "remote"), { fps: 60, kbps: REMOTE_KBPS_CAP, width: 1280 });
   assert.equal(videoParams({ q: "lite" }, "Remote").kbps, 2000, "under the cap stays");
   assert.equal(videoParams({ q: "high" }, "wifi").kbps, 10000);
+}
+{
+  // HEVC: a second width for it, only when this phone decodes it. It stays
+  // sharp at 1080p where H.264 has to drop to 720p.
+  assert.equal("hevcWidth" in videoParams({ q: "low" }), false, "no HEVC, nothing extra on the wire");
+  assert.deepEqual(videoParams({ q: "lite" }, "", true), { fps: 30, kbps: 2000, width: 1280, hevcWidth: 1920 });
+  assert.deepEqual(videoParams({ q: "high" }, "remote", true), { fps: 60, kbps: REMOTE_KBPS_CAP, width: 1280, hevcWidth: 1920 });
+  assert.equal(videoParams({ q: "lite", qStep: -1 }, "", true).hevcWidth, 1920, "1.5 Mbps");
+  assert.equal(videoParams({ q: "lite", qStep: -2 }, "", true).hevcWidth, 1280, "1 Mbps");
+}
+{
+  // A decoder that takes HEVC but never shows a picture is given up on.
+  const T = HEVC_FIRST_FRAME_MS;
+  const hevc = (key) => ({ codec: "hevc", key });
+  const w = createFirstFrameWatch();
+  assert.equal(w.packet(hevc(false), 0), false, "nothing to show before a keyframe");
+  assert.equal(w.packet(hevc(true), 1000), false);
+  assert.equal(w.packet(hevc(true), 1000 + T - 1), false, "still time");
+  assert.equal(w.packet(hevc(false), 1000 + T), true, "gave up");
+  // a picture came: never fires again for this decoder
+  const ok = createFirstFrameWatch();
+  ok.packet(hevc(true), 0);
+  ok.shown();
+  assert.equal(ok.packet(hevc(true), T * 9), false);
+  // fresh decoder (stream stopped, decoder error): the wait starts over
+  ok.restart();
+  assert.equal(ok.packet(hevc(true), T * 10), false);
+  assert.equal(ok.packet(hevc(false), T * 11), true);
+  // H.264 has nothing to fall back to but JPEG: not watched
+  const h = createFirstFrameWatch();
+  h.packet({ codec: "h264", key: true }, 0);
+  assert.equal(h.packet({ codec: "h264", key: true }, T * 2), false);
 }
 {
   // conversion: one level, both codecs

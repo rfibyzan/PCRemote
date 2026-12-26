@@ -1,7 +1,12 @@
 /**
- * H.264 screen stream, ON by default; JPEG is the fallback.
+ * HEVC / H.264 screen stream, ON by default; JPEG is the fallback.
  *
- * Preference "Video H.264" (default on; a saved choice wins) is persisted in SecureStore
+ * A phone with a hardware HEVC decoder asks for HEVC; the PC answers with
+ * HEVC, or with H.264 when it has no HEVC encoder. When this phone cannot
+ * decode the HEVC after all, it asks again without it (hevcFailed), and only
+ * when H.264 fails too does it stay on JPEG.
+ *
+ * Preference "Video hemat data" (default on; a saved choice wins) is persisted in SecureStore
  * (pcremote.video). The focused viewer owns the stream the same way it owns
  * JPEG frames: claimVideo(handler) on focus, releaseVideo(handler) on blur
  * (ownership-guarded, so tab B focusing before tab A blurs never turns B's
@@ -16,14 +21,15 @@ import { addListener, getStatus, isAway, releaseVideoHandler, send, setVideoHand
 import { addQualityListener, getQuality, setVideoCodecActive } from "./controls";
 import { videoParams } from "./videoproto";
 import { registerSetting, settingChanged } from "./settingsync";
-import { videoSupported } from "../modules/pcremote-video";
+import { hevcSupported, videoSupported } from "../modules/pcremote-video";
 
 export const STORE_VIDEO = "pcremote.video";
 
 const vs = {
-  pref: true, // H.264 by default; JPEG only as fallback or when switched off
+  pref: true, // video by default; JPEG only as fallback or when switched off
   loaded: false,
-  active: false, // agent confirmed: H.264 is flowing, JPEG paused
+  active: false, // agent confirmed: video is flowing, JPEG paused
+  codec: "h264", // of the running stream
   encoder: "",
   w: 0,
   h: 0,
@@ -31,15 +37,16 @@ const vs = {
   sentOn: false,
   owner: null,
   blocked: false, // this phone's decoder failed: stay on JPEG until toggled / reconnected
+  hevcFailed: false, // ...or only its HEVC decoder: H.264 until toggled / app restart
 };
 const vsListeners = new Set();
 
 function snapshot() {
-  return { pref: vs.pref, active: vs.active, encoder: vs.encoder, w: vs.w, h: vs.h, reason: vs.reason, supported: videoSupported };
+  return { pref: vs.pref, active: vs.active, codec: vs.codec, encoder: vs.encoder, w: vs.w, h: vs.h, reason: vs.reason, supported: videoSupported };
 }
 
 function emitVs() {
-  setVideoCodecActive(vs.active); // quality steppers switch to bitrate / H.264 fps
+  setVideoCodecActive(vs.active); // quality steppers switch to bitrate / video fps
   const s = snapshot();
   for (const fn of [...vsListeners]) {
     try {
@@ -50,6 +57,11 @@ function emitVs() {
   }
 }
 
+/** HEVC packets are welcome (false: H.264 was asked for instead). */
+export function hevcWanted() {
+  return hevcSupported && !vs.hevcFailed;
+}
+
 function currentParams() {
   let link = "";
   try {
@@ -57,7 +69,7 @@ function currentParams() {
   } catch {
     link = "";
   }
-  return videoParams(getQuality(), link);
+  return videoParams(getQuality(), link, hevcWanted());
 }
 
 /** Tell the agent what we want right now (idempotent). */
@@ -92,8 +104,15 @@ export function isVideoActive() {
   return vs.active;
 }
 
-/** The phone could not decode the stream: back to JPEG for this session. */
-export function videoFailed(reason) {
+/** The phone could not decode the stream: HEVC -> H.264, and H.264 -> JPEG
+ * for this session. */
+export function videoFailed(reason, codec = "h264") {
+  if (codec === "hevc") {
+    if (vs.hevcFailed) return;
+    vs.hevcFailed = true;
+    syncAgent();
+    return;
+  }
   vs.blocked = true;
   vs.active = false;
   vs.reason = String(reason || "Dekoder video di HP gagal");
@@ -104,6 +123,7 @@ export function videoFailed(reason) {
 export function setVideoPref(on) {
   vs.pref = Boolean(on);
   vs.blocked = false;
+  vs.hevcFailed = false;
   vs.reason = "";
   SecureStore.setItemAsync(STORE_VIDEO, JSON.stringify({ on: vs.pref })).catch(() => {});
   settingChanged("video", { on: vs.pref });
@@ -126,7 +146,7 @@ registerSetting("video", {
   },
 });
 
-/** Focused viewer takes the H.264 stream (and its AU handler). */
+/** Focused viewer takes the video stream (and its AU handler). */
 export function claimVideo(handler) {
   vs.owner = handler;
   setVideoHandler(handler);
@@ -149,6 +169,7 @@ addListener((event) => {
     const on = Boolean(event.on);
     vs.active = on && vs.pref;
     if (on) {
+      vs.codec = event.codec === "hevc" ? "hevc" : "h264";
       vs.encoder = String(event.encoder || "");
       vs.w = Number(event.w) || 0;
       vs.h = Number(event.h) || 0;

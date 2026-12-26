@@ -51,7 +51,7 @@ namespace PCRemote
             Check(DashLang.T("{0} menit", 5) == "5 min", "template, English");
             Eq("Kalimat yang tidak dikenal.", "Kalimat yang tidak dikenal.");
 
-            // What the agent writes (index.js, autostart.js, updater.js).
+            // What the agent writes (agent.rs, client.rs, autostart.rs, update.rs).
             Eq("Galaxy S23 terhubung via Wi-Fi (192.168.1.5)", "Galaxy S23 connected via Wi-Fi (192.168.1.5)");
             Eq("Galaxy S23 terhubung via Internet", "Galaxy S23 connected via Internet");
             Eq("Galaxy S23 diputus dari dashboard", "Galaxy S23 disconnected from the dashboard");
@@ -64,6 +64,7 @@ namespace PCRemote
             Eq("Kode salah dari perangkat via Wi-Fi", "Wrong code from a device via Wi-Fi");
             Eq("Kode salah dari Galaxy S23 via Internet", "Wrong code from Galaxy S23 via Internet");
             Eq("Galaxy S23: H.264 aktif (NVENC, 1920x1080)", "Galaxy S23: H.264 on (NVENC, 1920x1080)");
+            Eq("Galaxy S23: HEVC aktif (NVENC, 1920x1080)", "Galaxy S23: HEVC on (NVENC, 1920x1080)");
             Eq("Diperbarui ke v1.7.0", "Updated to v1.7.0");
             Eq("Pembaruan ke v1.7.0 gagal (versi lama dipakai)", "Update to v1.7.0 failed (still on the old version)");
             Eq("Pembaruan gagal: Unduhan gagal (HTTP 404)", "Update failed: Download failed (HTTP 404)");
@@ -77,7 +78,7 @@ namespace PCRemote
             Eq("Nama di Task Manager: schtasks (csc tidak ada)", "Name in Task Manager: schtasks (no csc)");
             Eq("Task Scheduler \"PCRemote\" hilang", "The \"PCRemote\" task in Task Scheduler is missing");
             // Notes the dashboard puts together.
-            Eq("Belum berubah, coba lagi. Sebab: Hanya di Windows", "Not changed, try again. Reason: Only on Windows");
+            Eq("Belum berubah, coba lagi. Sebab: Entri Startup hilang", "Not changed, try again. Reason: The Startup entry is missing");
             Eq("Belum terputus. Sebab: tidak diketahui. Coba lagi.", "Not disconnected. Reason: unknown. Try again.");
             Eq("Kode belum diganti, coba lagi. Sebab: agent tidak menjawab", "The code wasn't changed, try again. Reason: the agent doesn't answer");
             Eq("PCRemote di GitHub", "PCRemote on GitHub");
@@ -90,8 +91,8 @@ namespace PCRemote
                 if (name != "DashLang.cs" && name != "DashLangTest.cs" && name != "DashDataTest.cs") all.Append(Read(f));
             }
             string launcher = all.ToString();
-            string agentDir = Path.Combine("..", "runtime", "agent", "src");
-            foreach (string f in new string[] { "index.js", "autostart.js", "updater.js", "updates.js", "credits.js" })
+            string agentDir = Path.Combine("..", "runtime", "agent-rs", "src");
+            foreach (string f in new string[] { "agent.rs", "client.rs", "autostart.rs", "update.rs", "web.rs", "proc.rs", "plan.rs", "dashboard.rs", "..\\assets\\dashboard.html" })
                 all.Append(Read(Path.Combine(agentDir, f)));
             string sources = all.ToString();
 

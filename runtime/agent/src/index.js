@@ -342,20 +342,25 @@ const files = createFileTransfer({ send, log: (s) => console.log(s) });
 // Typing zoom: caret position to phones in live typing (caret.js).
 const caret = createCaretWatch({ send, monitorFor, readWin32: readWin32Caret, uia: createUiaReader() });
 
-// Opt-in H.264 stream (beta, src/video.js). JPEG stays the default; while a
-// phone's video is active, screenLoop skips JPEG for it (cursor only).
 // PC sound -> phones with "Suara" on (one shared capture, only while wanted).
 const audio = createAudioManager({
   log: (m) => console.log(m),
   onState: (ws, st) => send(ws, { t: "audio", ...st }),
 });
 
+// H.264 / HEVC stream (src/video.js), JPEG is the fallback; while a phone's
+// video is active, screenLoop skips JPEG for it (cursor only).
 const video = createVideoManager({
   monitorFor,
   cursorFor: (mon) => cursorOnMonitor(mon),
   // DXGI output rects so ddagrab (no cursor flicker) can target the monitor.
   dxgiOutputs: () => listDxgiOutputs(),
-  onStart: (ws, info) => devices.log(`${ws.device?.name || "HP"}: H.264 aktif (${info.label}, ${info.w}x${info.h})`, "info"),
+  onStart: (ws, info) => {
+    const name = ws.device?.name || "HP";
+    const what = `${info.label}, ${info.w}x${info.h}`;
+    // Both texts in full: DashLangTest looks them up here.
+    devices.log(info.codec === "hevc" ? `${name}: HEVC aktif (${what})` : `${name}: H.264 aktif (${what})`, "info");
+  },
   onAu: (ws, au) => {
     if (au.sent) {
       noteStream(ws, "sent");

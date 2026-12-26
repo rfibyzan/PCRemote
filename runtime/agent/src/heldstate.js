@@ -6,6 +6,7 @@
  *   combo hold     -> every key but the last stays down (keyCombo semantics)
  *   combo release  -> those keys are up
  *   combo (tap)    -> pressed and released, so those keys are up afterwards
+ *   key down only  -> that key is down until its key up
  *   click down     -> button down; click up (or a full click) -> button up
  *   drag start/end -> button down / up
  *
@@ -44,6 +45,10 @@ export function createHeldState() {
         if (!list.length) return;
         if (msg.hold && !msg.release) for (const k of list.slice(0, -1)) keys.add(k);
         else for (const k of list) keys.delete(k);
+      } else if (msg.t === "key") {
+        const k = keyName(msg.key);
+        if (msg.down === true && msg.up !== true) k && keys.add(k);
+        else keys.delete(k);
       } else if (msg.t === "click") {
         const b = btnName(msg.btn);
         const down = msg.down !== false;

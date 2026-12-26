@@ -1,5 +1,5 @@
 /**
- * Local Expo module "PcremoteVideo" (Android only): H.264 Annex-B access
+ * Local Expo module "PcremoteVideo" (Android only): H.264 / HEVC Annex-B access
  * units -> MediaCodec -> TextureView. Every entry point is guarded, so a
  * build without the native module (older preview APK, Expo Go, iOS, web)
  * just reports videoSupported = false and never crashes.
@@ -22,10 +22,21 @@ if (Platform.OS === "android") {
 
 export const videoSupported = Boolean(Native && NativeView);
 
-/** Queue one access unit (Uint8Array, Annex-B) for the view with this streamId. */
-export function pushAU(streamId, bytes, ptsUs, key) {
+/** A hardware HEVC decoder is there. Older APKs have the module without it. */
+export const hevcSupported = (() => {
+  try {
+    return Boolean(videoSupported && typeof Native.hevcSupported === "function" && Native.hevcSupported());
+  } catch {
+    return false;
+  }
+})();
+
+/** Queue one access unit (Uint8Array, Annex-B) for the view with this streamId.
+ * codec: "h264" | "hevc". */
+export function pushAU(streamId, bytes, ptsUs, key, codec = "h264") {
   if (!Native) return false;
   try {
+    if (codec === "hevc") return hevcSupported && Boolean(Native.pushHevc(streamId, bytes, ptsUs, Boolean(key)));
     return Boolean(Native.push(streamId, bytes, ptsUs, Boolean(key)));
   } catch {
     return false;

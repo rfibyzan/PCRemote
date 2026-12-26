@@ -3,8 +3,8 @@ name: Release
 # Push a tag like v1.2.0 (or run it by hand from the Actions tab) and this
 # builds the ready-to-use Windows folder as a zip on GitHub Releases (plus a
 # no separate update zip: "Perbarui sekarang" uses the same -windows.zip):
-#   PCRemote.exe, HOW-TO.txt, runtime/node.exe, runtime/ffmpeg.exe (minimal,
-#   tools/ffmpeg/build.sh), runtime/agent (with node_modules + version.txt).
+#   PCRemote.exe, HOW-TO.txt, runtime/ffmpeg.exe (minimal, tools/ffmpeg/build.sh),
+#   runtime/agent (pcremote-agent.exe from runtime/agent-rs, helpers, version.txt).
 #   cloudflared.exe is downloaded by the agent on first start. The committed
 #   PCRemote.apk (latest local release build) is attached on its own as
 #   PCRemote-<tag>.apk (not inside the PC zip).
@@ -60,21 +60,17 @@ jobs:
         with:
           name: ffmpeg-min
           path: ffmpeg-min
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Agent dependencies
-        working-directory: runtime/agent
-        run: |
-          npm install --omit=dev --no-audit --no-fund
-          node src/pointer_test.js
-      # PC sound helper (audio.js compiles it on the PC too when missing/stale).
+      - name: Test and build pcremote-agent.exe
+        working-directory: runtime/agent-rs
+        shell: cmd
+        run: cargo test --locked && .\build.bat
+      # PC sound helper (the agent compiles it on the PC too when missing/stale).
       - name: Build PCRemoteAudio.exe (PC sound helper, in-box .NET Framework csc)
         working-directory: runtime/agent
         shell: pwsh
         run: |
           $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          # Same arguments as buildHelper() in src/audio.js
+          # Same arguments as ensure_helper() in agent-rs/src/audio.rs
           & $csc /nologo /noconfig /target:exe /platform:x64 /optimize+ /r:System.dll /out:audio\PCRemoteAudio.exe audio\PCRemoteAudio.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # Prebuilt helper ships in runtime/agent/autostart; the agent still
@@ -85,7 +81,7 @@ jobs:
         run: |
           $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           if (-not (Test-Path $csc)) { $csc = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" }
-          # Same arguments as cscArgs() in src/autostart.js
+          # Same arguments as in agent-rs/src/autostart.rs
           & $csc /nologo /noconfig /target:winexe /platform:anycpu /optimize+ /r:System.dll /out:autostart\PCRemoteStart.exe /win32icon:autostart\PCRemoteStart.ico autostart\PCRemoteStart.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $vi = (Get-Item autostart\PCRemoteStart.exe).VersionInfo
@@ -126,25 +122,17 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $out = "dist/PCRemote"
-          New-Item -ItemType Directory -Force "$out/runtime" | Out-Null
-          # APK is NOT in the PC zip any more (-35 MB): it is its own release asset.
-          Copy-Item PCRemote.exe, HOW-TO.txt $out
-          Copy-Item PCRemote.apk "dist/PCRemote-$env:TAG.apk"
-          Copy-Item runtime/agent "$out/runtime/agent" -Recurse
-          Set-Content "$out/runtime/agent/version.txt" $env:TAG -NoNewline
-          # One zip only: the dashboard's one-click update (updates.js
-          # pickUpdateAsset) falls back to this -windows.zip when no -update.zip exists.
-          # node.exe = the same Node version the dependencies were installed with
-          $v = node -p "process.version"
-          Invoke-WebRequest "https://nodejs.org/dist/$v/win-x64/node.exe" -OutFile "$out/runtime/node.exe"
-          # cloudflared is NOT bundled (-52 MB): src/tunnel.js downloads it to
+          # cloudflared is NOT bundled (-52 MB): the agent downloads it to
           # runtime\cloudflared.exe on first start when it is missing.
-          Copy-Item ffmpeg-min/ffmpeg.exe "$out/runtime/ffmpeg.exe"
+          tools/package.ps1 -Tag $env:TAG -Ffmpeg ffmpeg-min/ffmpeg.exe -Out dist
+          # APK is NOT in the PC zip any more (-35 MB): it is its own release asset.
+          Copy-Item PCRemote.apk "dist/PCRemote-$env:TAG.apk"
+          # One zip only: the dashboard's one-click update (update_asset in plan.rs)
+          # falls back to this -windows.zip when no -update.zip exists.
           & "$out/runtime/ffmpeg.exe" -hide_banner -filters | Select-String ddagrab
           if ($LASTEXITCODE -ne 0) { throw "ffmpeg.exe does not run" }
           node runtime/agent/src/ffmpegaudio_test.js "$out/runtime/ffmpeg.exe"
           if ($LASTEXITCODE -ne 0) { throw "ffmpeg.exe cannot encode the PC sound" }
-          Get-ChildItem $out -Recurse -File | Measure-Object Length -Sum | ForEach-Object { "folder: {0:N1} MB" -f ($_.Sum / 1MB) }
           # 7-Zip max compression (Deflate, still a normal .zip for Windows/updater).
           Push-Location dist; 7z a -tzip -mx=9 "PCRemote-$env:TAG-windows.zip" PCRemote | Out-Null; Pop-Location
           Get-ChildItem dist/*.zip | ForEach-Object { "{0}: {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }

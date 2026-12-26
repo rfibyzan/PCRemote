@@ -74,6 +74,18 @@ const plan = (h) => h.releasePlan();
   eq(subtractHeld(stale.releasePlan(), [fresh.releasePlan()]), { keys: ["alt"], buttons: [] }, "new socket's held button survives the old one's release");
 }
 
+{
+  // Type tab: a tapped modifier is a key that only goes down.
+  const h = createHeldState();
+  h.note({ t: "key", key: "Ctrl", down: true });
+  h.note({ t: "key", key: "win", down: true });
+  h.note({ t: "key", key: "a" });
+  eq(h.releasePlan().keys, ["ctrl", "win"], "a key sent down only is held");
+  h.note({ t: "key", key: "win", up: true });
+  h.note({ t: "combo", keys: ["ctrl"], release: true });
+  eq(h.releasePlan().keys, [], "and let go by key up or a combo release");
+}
+
 // Wiring: index.js notes each input message and releases on close.
 const src = (await import("node:fs")).readFileSync(new URL("./index.js", import.meta.url), "utf8");
 eq(src.includes('import { createHeldState, subtractHeld } from "./heldstate.js";'), true, "index.js imports createHeldState and subtractHeld");

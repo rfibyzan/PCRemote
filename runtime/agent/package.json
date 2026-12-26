@@ -10,10 +10,10 @@
     "test:game": "node src/game_test.js",
     "test:input": "node src/unit_test.js",
     "test:devices": "node src/devices_test.js",
-    "test:video": "node src/video_test.js",
+    "test:video": "node src/video_test.js && node src/videomgr_test.js",
     "test:autostart": "node src/autostart_test.js",
     "test:quit": "node src/quit_test.js",
-    "pretest": "node src/video_test.js"
+    "pretest": "node src/video_test.js && node src/videomgr_test.js"
   },
   "dependencies": {
     "koffi": "^2.11.0",

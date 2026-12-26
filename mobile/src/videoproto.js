@@ -1,5 +1,5 @@
 /**
- * Pure parts of the opt-in H.264 stream (no React / Expo imports, tested by
+ * Pure parts of the H.264 / HEVC stream (no React / Expo imports, tested by
  * videoproto.test.js). Wire format: runtime/agent/src/videoenc.js.
  */
 
@@ -18,6 +18,7 @@ export function parseVideoPacket(buf) {
     cy: view.getUint16(10, true) / 10000,
     key: Boolean(bytes[12] & 1),
     config: Boolean(bytes[12] & 2),
+    codec: bytes[13] === 1 ? "hevc" : "h264",
     seq: view.getUint16(14, true),
     data: bytes.subarray(16),
   };
@@ -78,6 +79,9 @@ export const REMOTE_KBPS_CAP = 2500;
 // Resolution follows bitrate: below this send 1280 wide (720p), else 1920 (1080p).
 // The agent never upscales past the monitor/crop and keeps the size even.
 export const HD_KBPS = 3000;
+// HEVC still looks better at 1080p than at 720p down to here (measured with
+// hevc_nvenc on scrolling text and on full-screen motion).
+export const HEVC_HD_KBPS = 1500;
 
 /** Uncapped H.264 bitrate for a level: preset base +/- 25 % per qStep. */
 export function videoKbps(q, qStep) {
@@ -104,11 +108,44 @@ export function wireLink(link) {
   return String(link || "").toLowerCase() === "tailscale" ? "remote" : link || "";
 }
 
-/** {q, qStep, fpsStep} + link -> {fps, kbps, width} for {t:"video"}. */
-export function videoParams({ q = "low", qStep = 0, fpsStep = 0 } = {}, link = "") {
+/** {q, qStep, fpsStep} + link -> {fps, kbps, width} for {t:"video"}. With
+ * hevc (this phone decodes it) also hevcWidth: the PC then uses HEVC at that
+ * width when it can, else H.264 at `width`. Older agents ignore the field. */
+export function videoParams({ q = "low", qStep = 0, fpsStep = 0 } = {}, link = "", hevc = false) {
   let kbps = videoKbps(q, qStep);
   if (isRemote(link)) kbps = Math.min(kbps, REMOTE_KBPS_CAP);
-  return { fps: videoFps(q, fpsStep), kbps, width: videoWidth(kbps) };
+  const p = { fps: videoFps(q, fpsStep), kbps, width: videoWidth(kbps) };
+  if (hevc) p.hevcWidth = kbps < HEVC_HD_KBPS ? 1280 : 1920;
+  return p;
+}
+
+/** How long an HEVC decoder may take from its first keyframe to a picture. */
+export const HEVC_FIRST_FRAME_MS = 4000;
+
+/** Catches a decoder that accepts HEVC but never shows anything: packet()
+ * returns true once when it is time to give up on it. */
+export function createFirstFrameWatch(limitMs = HEVC_FIRST_FRAME_MS) {
+  let since = null;
+  let done = false;
+  return {
+    packet(pkt, now) {
+      if (done || pkt.codec !== "hevc") return false;
+      if (since == null) {
+        if (pkt.key) since = now;
+        return false;
+      }
+      if (now - since < limitMs) return false;
+      since = null;
+      return true;
+    },
+    shown() {
+      done = true;
+    },
+    restart() {
+      since = null;
+      done = false;
+    },
+  };
 }
 
 /** Next step from `cur` in direction d (+1/-1) whose shown value differs, or
@@ -122,7 +159,7 @@ export function stepLevel(cur, d, valueAt, lo, hi) {
 }
 
 /** What the quality steppers show for the active codec.
- * video = H.264 confirmed flowing; otherwise JPEG (incl. fallback).
+ * video = H.264 / HEVC confirmed flowing; otherwise JPEG (incl. fallback).
  * `fps` = the requested fps of that codec (H.264: also the stats target). */
 export function qualityView({ q = "low", qStep = 0, fpsStep = 0 } = {}, { video = false, link = "" } = {}) {
   const qs = clampQStep(qStep);

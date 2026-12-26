@@ -87,7 +87,7 @@ const state = {
   attempts: 0,
   wantScreen: false,
   screenHandler: null,
-  videoHandler: null, // H.264 "PV" access units (src/video.js), beta
+  videoHandler: null, // H.264 / HEVC "PV" access units (src/video.js)
   lastHosts: [],
   recent: [],
   device: null,
@@ -329,7 +329,7 @@ export function setAudioHandler(fn) {
   state.audioHandler = fn || null;
 }
 
-/** H.264 access units ("PV" frames) go to one consumer, like JPEG frames. */
+/** H.264 / HEVC access units ("PV" frames) go to one consumer, like JPEG frames. */
 export function setVideoHandler(fn) {
   state.videoHandler = fn || null;
 }

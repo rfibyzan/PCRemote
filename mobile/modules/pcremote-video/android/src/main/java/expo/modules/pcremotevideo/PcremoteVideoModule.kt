@@ -5,10 +5,21 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.typedarray.Uint8Array
 
 /**
- * H.264 (Annex-B access units) -> MediaCodec -> TextureView.
+ * H.264 / HEVC (Annex-B access units) -> MediaCodec -> TextureView.
  * JS: requireOptionalNativeModule("PcremoteVideo") + requireNativeView("PcremoteVideo").
  */
 class PcremoteVideoModule : Module() {
+  // Runs on the JS thread: the bytes are copied out of the JS buffer right here
+  // (the typed array is only valid during this call); decoding runs on the
+  // view's own decoder thread. Returns false when dropped.
+  private fun push(streamId: Int, data: Uint8Array, ptsUs: Double, key: Boolean, codec: VideoCodec): Boolean {
+    val view = PcremoteVideoView.find(streamId) ?: return false
+    val size = data.byteLength
+    val bytes = ByteArray(size)
+    data.read(bytes, 0, size)
+    return view.decoder.push(bytes, ptsUs.toLong(), key, codec)
+  }
+
   override fun definition() = ModuleDefinition {
     Name("PcremoteVideo")
 
@@ -16,19 +27,16 @@ class PcremoteVideoModule : Module() {
       true
     }
 
-    // Synchronous on the JS thread: the bytes are copied out of the JS buffer
-    // right here (the typed array is only valid during this call); decoding
-    // runs on the view's own decoder thread. Returns false when dropped.
     Function("push") { streamId: Int, data: Uint8Array, ptsUs: Double, key: Boolean ->
-      val view = PcremoteVideoView.find(streamId)
-      if (view == null) {
-        false
-      } else {
-        val size = data.byteLength
-        val bytes = ByteArray(size)
-        data.read(bytes, 0, size)
-        view.decoder.push(bytes, ptsUs.toLong(), key)
-      }
+      push(streamId, data, ptsUs, key, VideoCodec.H264)
+    }
+
+    Function("hevcSupported") {
+      VideoDecoder.hevcSupported
+    }
+
+    Function("pushHevc") { streamId: Int, data: Uint8Array, ptsUs: Double, key: Boolean ->
+      push(streamId, data, ptsUs, key, VideoCodec.HEVC)
     }
 
     // Drop the decoder state (new stream / monitor / video off).

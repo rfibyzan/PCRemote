@@ -8,7 +8,7 @@
 // native caption is removed (WM_NCCALCSIZE returns the whole window as
 // client area) and drawn by us instead:
 //   [logo] PC Remote ................................ [ - ] [ □ ] [ × ]
-// in the dashboard's own colours (index.js: --bg #09090b, --line #27272a);
+// in the dashboard's own colours (dashboard.html: --bg #09090b, --line #27272a);
 // the logo is the white cursor glyph (tray-white.ico), the app tile otherwise.
 // Dragging the bar = dragging the caption (snap works), double click =
 // maximize / restore. A thin margin around the content (hidden while

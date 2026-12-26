@@ -2,22 +2,21 @@
 //
 //   PCRemote\
 //     PCRemote.exe          <- this program (requireAdministrator, app.manifest)
-//     runtime\node.exe
-//     runtime\agent\src\index.js, runtime\agent\icon.ico, ...
+//     runtime\agent\pcremote-agent.exe, runtime\agent\icon.ico, ...
 //
 // What it does (same contract as the old closed-source PCRemote.exe):
 //   1. One launcher per session (mutex Local\PCRemote.Launcher). Starting it
 //      again replaces the running PC Remote.
 //   2. Replacing: ask every PC Remote agent on 127.0.0.1:18765-18774 to quit
-//      (POST /api/quit, see runtime/agent/src/quit.js). Agents too old for
-//      that, or hung, are killed, but ONLY a node.exe that is LISTENING on an
-//      agent port (Netstat.cs) and is either this install's runtime\node.exe
-//      or answers /health as PC Remote. Its children are killed only when they
-//      are PC Remote's own (node/cloudflared/ffmpeg or inside this folder).
+//      (POST /api/quit, see runtime/agent-rs/src/agent.rs). Agents too old for
+//      that, or hung, are killed, but ONLY a pcremote-agent.exe (node.exe up to
+//      1.7) that is LISTENING on an agent port (Netstat.cs) and is either from
+//      this folder or answers /health as PC Remote. Its children are killed only
+//      when they are PC Remote's own (cloudflared/ffmpeg or inside this folder).
 //      The old launcher killed every PID netstat listed near those ports with
 //      taskkill /T, which included the browser showing the dashboard.
 //   3. Unblock-File on the folder (downloaded zip), then run
-//      runtime\node.exe src\index.js in runtime\agent with PATH=runtime;...,
+//      runtime\agent\pcremote-agent.exe with PATH=runtime;...,
 //      PCREMOTE_TRAY=1, PCREMOTE_LAUNCHER=1 (the agent then shows no tray of
 //      its own) and PCREMOTE_HOME=<this folder>.
 //   4. Own the tray icon: left click / "Buka dashboard" opens the dashboard
@@ -68,7 +67,8 @@ namespace PCRemote
         private static string root;
         private static string runtimeDir;
         private static string agentDir;
-        private static string nodeExe;
+        private static string agentExe;
+        private static readonly string[] AgentNames = { "pcremote-agent.exe", "node.exe" }; // node: up to 1.7
         private static int selfPid;
 
         private static readonly object agentLock = new object();
@@ -95,10 +95,9 @@ namespace PCRemote
 
             root = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             runtimeDir = Path.Combine(root, "runtime");
-            nodeExe = Path.Combine(runtimeDir, "node.exe");
             agentDir = Path.Combine(runtimeDir, "agent");
-            string indexJs = Path.Combine(Path.Combine(agentDir, "src"), "index.js");
-            if (!File.Exists(nodeExe) || !File.Exists(indexJs))
+            agentExe = Path.Combine(agentDir, "pcremote-agent.exe");
+            if (!File.Exists(agentExe))
             {
                 MessageBox.Show(DashLang.T("Simpan PCRemote.exe di folder yang sama dengan folder runtime."), Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 2;
@@ -579,7 +578,7 @@ namespace PCRemote
 
         private static Process StartAgent()
         {
-            ProcessStartInfo psi = new ProcessStartInfo(nodeExe, "src\\index.js");
+            ProcessStartInfo psi = new ProcessStartInfo(agentExe);
             psi.WorkingDirectory = agentDir;
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
@@ -647,9 +646,9 @@ namespace PCRemote
             return WaitUntil(delegate { return PortsAnswering().Count == 0; }, 5000);
         }
 
-        /// node.exe processes LISTENING on an agent port that are PC Remote:
-        /// this install's runtime\node.exe, or the port answers /health as PC
-        /// Remote. Each comes with its safe child processes.
+        /// Agent processes LISTENING on an agent port that are PC Remote: from this
+        /// install's runtime folder, or the port answers /health as PC Remote. Each
+        /// comes with its safe child processes.
         private static List<Proc> ListeningAgentTrees(List<int> pcremotePorts)
         {
             List<Proc> result = new List<Proc>();
@@ -660,7 +659,7 @@ namespace PCRemote
                 if (!Netstat.TryParseListeningPid(line, out pid, out port)) continue;
                 if (pid == selfPid || seen.Contains(pid)) continue;
                 string image = ImagePath(pid);
-                if (!string.Equals(Path.GetFileName(image), "node.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!IsAgentName(image)) continue;
                 if (!IsInside(image, runtimeDir) && !pcremotePorts.Contains(port)) continue;
                 seen.Add(pid);
                 result.AddRange(SafeTree(pid, true));
@@ -705,7 +704,7 @@ namespace PCRemote
         }
 
         /// pid (when includeRoot) plus its descendants that belong to PC Remote:
-        /// node.exe, cloudflared.exe, ffmpeg.exe, or anything run from this
+        /// an agent, cloudflared.exe, ffmpeg.exe, or anything run from this
         /// folder. Other children (a browser, powershell, ...) are left alone
         /// and not walked into. Children first, so KillAll ends them before
         /// the parent.
@@ -747,9 +746,14 @@ namespace PCRemote
             if (string.IsNullOrEmpty(image)) return false;
             if (IsInside(image, root)) return true;
             string name = Path.GetFileName(image);
-            return string.Equals(name, "node.exe", StringComparison.OrdinalIgnoreCase)
+            return IsAgentName(image)
                 || string.Equals(name, "cloudflared.exe", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(name, "ffmpeg.exe", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsAgentName(string image)
+        {
+            return Array.Exists(AgentNames, delegate(string n) { return string.Equals(Path.GetFileName(image), n, StringComparison.OrdinalIgnoreCase); });
         }
 
         private static Proc Snapshot(int pid)
