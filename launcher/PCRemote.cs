@@ -5,8 +5,9 @@
 //     runtime\agent\pcremote-agent.exe, runtime\agent\icon.ico, ...
 //
 // What it does (same contract as the old closed-source PCRemote.exe):
-//   1. One launcher per session (mutex Local\PCRemote.Launcher). Starting it
-//      again replaces the running PC Remote.
+//   1. One launcher per session (mutex Local\PCRemote.Launcher). Starting the
+//      same one again shows its dashboard (ShowRequest.cs); one from another
+//      folder or another build replaces the running PC Remote.
 //   2. Replacing: ask every PC Remote agent on 127.0.0.1:18765-18774 to quit
 //      (POST /api/quit, see runtime/agent-rs/src/agent.rs). Agents too old for
 //      that, or hung, are killed, but ONLY a pcremote-agent.exe (node.exe up to
@@ -77,6 +78,7 @@ namespace PCRemote
         private static volatile bool exitUi;
         private static volatile bool restartRequested;
         private static NotifyIcon trayIcon;
+        private static ShowRequest showRequest;
         private const int RestartCode = 75;
         private const int RestartDelayMs = 2000;
         private static volatile int agentPort;
@@ -107,8 +109,14 @@ namespace PCRemote
 
             Mutex mutex = new Mutex(false, MutexName);
             bool owned = TryTake(mutex, 0);
+            string showName = ShowRequest.NameFor(root, typeof(Program).Module.ModuleVersionId);
             if (!owned)
             {
+                if (ShowRequest.Ask(showName))
+                {
+                    mutex.Dispose();
+                    return 0;
+                }
                 StopOtherLaunchers();
                 owned = TryTake(mutex, 10000);
             }
@@ -121,6 +129,7 @@ namespace PCRemote
 
             try
             {
+                showRequest = new ShowRequest(showName);
                 if (!ReplaceOldAgents())
                 {
                     MessageBox.Show(DashLang.T(ReplaceFailed), Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -131,6 +140,7 @@ namespace PCRemote
             }
             finally
             {
+                if (showRequest != null) showRequest.Dispose();
                 try { mutex.ReleaseMutex(); } catch { }
                 mutex.Dispose();
             }
@@ -192,6 +202,8 @@ namespace PCRemote
             // Posts back to this (UI) thread. WinForms installs one with the
             // first Control (the menu); a plain context would post to the pool.
             uiContext = SynchronizationContext.Current as WindowsFormsSynchronizationContext ?? new WindowsFormsSynchronizationContext();
+            SynchronizationContext ui = uiContext;
+            showRequest.Listen(delegate { try { ui.Post(delegate { OpenDashboard(); }, null); } catch { } });
 
             System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
             timer.Interval = 400;
@@ -224,6 +236,7 @@ namespace PCRemote
         {
             if (stopping) return;
             stopping = true;
+            showRequest.Dispose();
             Thread t = new Thread(delegate()
             {
                 StopAgent();
@@ -573,6 +586,7 @@ namespace PCRemote
                 int waitMs = quickCrashes > 3 ? 30000 : 5000;
                 for (int waited = 0; waited < waitMs && !stopping; waited += 250) Thread.Sleep(250);
             }
+            showRequest.Dispose();
             exitUi = true;
         }
 

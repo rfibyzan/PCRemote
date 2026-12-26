@@ -72,7 +72,8 @@ PCRemote\
 2. Jika muncul *Windows protected your PC*: klik **More info › Run anyway**.
 3. Jika Windows Firewall bertanya, pilih **Allow** (PC Remote juga menambahkan aturan firewall sendiri).
 4. Ikon PC Remote muncul di tray (dekat jam; cek panah ^ ikon tersembunyi).
-   Klik ikonnya (atau klik kanan › **Buka dashboard**) untuk membuka dashboard di browser.
+   Klik ikonnya (atau klik kanan › **Buka dashboard**) untuk membuka dashboard.
+   Membuka `PCRemote.exe` lagi saat sudah jalan juga menampilkan dashboard, tanpa memutus HP.
 
 Dashboard menampilkan **Kode pairing** dan QR di bagian **Pasangkan HP**.
 
@@ -143,6 +144,7 @@ Tidak ada prompt UAC saat login, dan muncul juga di Task Manager › Startup.
 | *Keep PCRemote.exe in the same folder as the runtime folder* | Ekstrak ulang seluruh zip; jangan pindahkan exe sendirian |
 | HP tidak bisa tersambung | Pastikan PC Remote jalan (ikon tray ada), izinkan di firewall, cek Wi-Fi/data HP, lalu **Coba lagi sekarang** |
 | HP bilang *Agent di PC masih versi lama* | Tutup PC Remote dari tray, lalu jalankan `PCRemote.exe` versi terbaru |
+| **Perbarui sekarang** di v1.4.0 sampai v1.7.3 menutup PC Remote tapi versinya tetap | Pasang sekali secara manual: tutup PC Remote, ekstrak zip terbaru menimpa folder lama, jalankan `PCRemote.exe`. Mulai v2.0.0 tombolnya berfungsi |
 | Gamepad tidak terdeteksi game | Pasang [ViGEmBus](https://github.com/ViGEm/ViGEmBus/releases), lalu jalankan ulang PC Remote |
 | Webcam tidak tampil | Windows Settings › Privacy › Camera › izinkan aplikasi desktop |
 | Maksimalkan / Jalankan sebagai admin tidak jalan | Setujui prompt UAC yang muncul di PC |
