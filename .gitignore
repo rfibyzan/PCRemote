@@ -41,6 +41,7 @@ PCRemote-*.apk
 
 # Launcher test exes (left behind when a test fails)
 launcher/NetstatTest.exe
+launcher/ShowRequestTest.exe
 launcher/DashDataTest.exe
 launcher/DashMotionTest.exe
 launcher/DashLangTest.exe
