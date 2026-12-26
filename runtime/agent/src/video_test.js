@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   CAPTURE_CANDIDATES,
   ENCODER_CANDIDATES,
+  HEVC_CANDIDATES,
   buildCaptureArgs,
   captureInputArgs,
   chooseCapture,
@@ -14,11 +15,14 @@ import {
   buildProbeArgs,
   buildVideoHeader,
   captureRect,
+  codecOf,
   createFlvDemuxer,
+  encoderCandidates,
   encoderLabel,
   encoderPixFmt,
   outputSize,
   parseAvcConfig,
+  parseHevcConfig,
   parseVideoHeader,
   shouldSendAu,
   splitAvcc,
@@ -63,6 +67,37 @@ test("captureRect is even and keeps negative offsets", () => {
 test("videoRequest clamps", () => {
   eq(videoRequest({}), { fps: 30, kbps: 4000, maxWidth: 1600 }, "defaults");
   eq(videoRequest({ fps: 999, kbps: 1, width: 99999 }), { fps: 60, kbps: 300, maxWidth: 1920 }, "clamped");
+});
+
+test("HEVC: only offered to phones that asked for it, H.264 always stays behind it", () => {
+  // Phones before HEVC support never send hevcWidth: nothing changes for them.
+  assert(!("hevcWidth" in videoRequest({ fps: 30, kbps: 2000, width: 1280 })), "old phone");
+  eq(encoderCandidates(videoRequest({})), ENCODER_CANDIDATES, "old phone keeps the H.264 list");
+  const req = videoRequest({ fps: 30, kbps: 2000, width: 1280, hevcWidth: 1920 });
+  eq(req, { fps: 30, kbps: 2000, maxWidth: 1280, hevcWidth: 1920 }, "request");
+  eq(encoderCandidates(req), [...HEVC_CANDIDATES, ...ENCODER_CANDIDATES], "HEVC first, then H.264");
+  eq(videoRequest({ hevcWidth: 99999 }).hevcWidth, 1920, "clamped");
+  assert(!("hevcWidth" in videoRequest({ hevcWidth: "x" })), "junk is no request");
+  // Software HEVC would eat the PC's CPU: hardware only.
+  assert(HEVC_CANDIDATES.length > 0 && HEVC_CANDIDATES.every((e) => /^hevc_(nvenc|qsv)$/.test(e)), "hardware only");
+  eq(HEVC_CANDIDATES.map(codecOf), HEVC_CANDIDATES.map(() => "hevc"), "codec of HEVC encoders");
+  eq(ENCODER_CANDIDATES.map(codecOf), ENCODER_CANDIDATES.map(() => "h264"), "codec of H.264 encoders");
+});
+
+test("HEVC capture args: own width, no B-frames, GOP 1 s, FLV out", () => {
+  const rect = { left: 0, top: 0, w: 1920, h: 1080 };
+  const req = videoRequest({ fps: 30, kbps: 2000, width: 1280, hevcWidth: 1920 });
+  eq(buildCaptureArgs({ encoder: "libx264", rect, ...req }).out, { w: 1280, h: 720 }, "H.264 width");
+  for (const enc of HEVC_CANDIDATES) {
+    const { args, out } = buildCaptureArgs({ encoder: enc, rect, ...req });
+    const a = args.join(" ");
+    eq(out, { w: 1920, h: 1080 }, `${enc} width`);
+    assert(a.includes(`-c:v ${enc} `), `${enc} is used, not the x264 default`);
+    assert(a.includes("-bf 0") && a.includes("-g 30") && a.includes("-profile:v main"), `${enc} low latency`);
+    assert(a.includes(`format=${encoderPixFmt(enc)}`) && a.endsWith("-f flv pipe:1"), `${enc} tail`);
+    assert(buildProbeArgs(enc).includes(enc), `${enc} probe`);
+  }
+  eq(encoderPixFmt("hevc_qsv"), "nv12", "pix fmt");
 });
 
 test("capture args: gdigrab is the default when no ddagrab target is given", () => {
@@ -190,6 +225,15 @@ test("PV header roundtrip", () => {
   assert(parseVideoHeader(Buffer.from("PR0123456789abcd")) === null, "JPEG magic rejected");
 });
 
+test("PV header names the codec; H.264 keeps the old zero byte", () => {
+  eq(buildVideoHeader({ mon: 0, codec: "h264" })[13], 0, "h264");
+  eq(buildVideoHeader({ mon: 0 })[13], 0, "default");
+  const h = buildVideoHeader({ mon: 0, codec: "hevc", key: true });
+  eq(h[13], 1, "hevc");
+  eq(parseVideoHeader(Buffer.concat([h, Buffer.from([0])])).codec, "hevc", "parsed");
+  eq(parseVideoHeader(Buffer.concat([buildVideoHeader({}), Buffer.from([0])])).codec, "h264", "parsed h264");
+});
+
 test("backpressure: drop P-frames over budget, then wait for keyframe", () => {
   const st = { waitKey: false };
   const b = { budget: 100, hardCap: 1000 };
@@ -274,6 +318,58 @@ test("FLV demuxer: AU per tag, SPS/PPS prepended to keyframes, any chunking", ()
   }
 });
 
+// Enhanced FLV (FourCC "hvc1"), what ffmpeg >= 6.1 writes for HEVC.
+const VPS5 = Buffer.from([0x40, 0x01, 0x0c, 0x01]);
+const SPS5 = Buffer.from([0x42, 0x01, 0x01, 0x01, 0x60]);
+const PPS5 = Buffer.from([0x44, 0x01, 0xc1]);
+function hevcConfig() {
+  const head = Buffer.alloc(23);
+  head[0] = 1;
+  head[21] = 0xff; // lengthSizeMinusOne = 3
+  head[22] = 3;
+  const arr = (type, nal) => Buffer.concat([Buffer.from([0x80 | type, 0, 1, 0, nal.length]), nal]);
+  return Buffer.concat([head, arr(32, VPS5), arr(33, SPS5), arr(34, PPS5)]);
+}
+function exTag(ms, key, packetType, body, cts = false) {
+  const head = Buffer.from([0x80 | (key ? 0x10 : 0x20) | packetType, ...Buffer.from("hvc1")]);
+  return flvTag(9, ms, Buffer.concat([head, ...(cts ? [Buffer.alloc(3)] : []), body]));
+}
+
+test("parseHevcConfig reads VPS/SPS/PPS, null on junk", () => {
+  const c = parseHevcConfig(hevcConfig());
+  eq(c.lengthSize, 4, "length size");
+  eq([c.vps[0], c.sps[0], c.pps[0]], [VPS5, SPS5, PPS5], "parameter sets");
+  eq(parseHevcConfig(Buffer.from([1, 2, 3])), null, "too short");
+  eq(parseHevcConfig(hevcConfig().subarray(0, 30)), null, "cut off");
+});
+
+test("FLV demuxer: HEVC tags, VPS/SPS/PPS prepended to keyframes, any chunking", () => {
+  const idr = Buffer.from([0x26, 0x01, 0xaf, 0x08]); // IDR_W_RADL (19)
+  const p1 = Buffer.from([0x02, 0x01, 0xd0]); // TRAIL_R (1)
+  const stream = Buffer.concat([
+    flvHeader(),
+    exTag(0, true, 4, Buffer.from([2, 0, 1, 0x41])), // metadata, ignored
+    exTag(0, true, 0, hevcConfig()),
+    exTag(0, true, 3, avcc([idr])), // CodedFramesX
+    exTag(33, false, 1, avcc([p1]), true), // CodedFrames: 3 bytes composition time
+    exTag(66, true, 3, avcc([VPS5, SPS5, PPS5, idr])), // encoder repeats them itself
+    exTag(99, true, 2, Buffer.alloc(0)), // sequence end, ignored
+  ]);
+  const start = Buffer.from([0, 0, 0, 1]);
+  const keyAu = Buffer.concat([start, VPS5, start, SPS5, start, PPS5, start, idr]);
+  for (const step of [1, 5, stream.length]) {
+    const aus = [];
+    const d = createFlvDemuxer((au) => aus.push(au));
+    for (let i = 0; i < stream.length; i += step) d.push(stream.subarray(i, i + step));
+    eq(aus.map((a) => a.key), [true, false, true], `step ${step}: key flags`);
+    eq(aus.map((a) => a.config), [true, false, true], "config flags");
+    eq(aus.map((a) => a.ms), [0, 33, 66], "timestamps");
+    eq(aus[0].data, keyAu, "keyframe carries its parameter sets");
+    eq(aus[1].data, Buffer.concat([start, p1]), "P");
+    eq(aus[2].data, keyAu, "not doubled");
+  }
+});
+
 test("FLV demuxer rejects non-FLV", () => {
   const d = createFlvDemuxer(() => {});
   let threw = false;
@@ -321,6 +417,38 @@ if (hasLibx264()) {
   });
 } else {
   console.log("SKIP  real libx264 encode (no ffmpeg/libx264 on PATH)");
+}
+
+// Every HEVC encoder this PC can run, plus libx265 where ffmpeg has it (needs
+// no GPU). PCREMOTE_TEST_FFMPEG picks another ffmpeg.exe.
+{
+  const bin = process.env.PCREMOTE_TEST_FFMPEG || "ffmpeg";
+  const works = (enc) => spawnSync(bin, enc === "libx265" ? ["-loglevel", "error", "-f", "lavfi", "-i", "color=s=320x240:d=0.2", "-c:v", enc, "-f", "null", "-"] : buildProbeArgs(enc)).status === 0;
+  const found = [...HEVC_CANDIDATES, "libx265"].filter(works);
+  if (!found.length) console.log("SKIP  real HEVC encode (no HEVC encoder here)");
+  for (const enc of found) {
+    test(`real ${enc} -> FLV -> Annex-B AUs decode back with ffmpeg`, () => {
+      const src = ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=3"];
+      let argv;
+      if (enc === "libx265") argv = [...src, "-vf", "scale=640:360,format=yuv420p", "-c:v", enc, "-preset", "ultrafast", "-tune", "zerolatency", "-x265-params", "log-level=none", "-g", "30", "-f", "flv", "pipe:1"];
+      else {
+        const { args, input } = buildCaptureArgs({ encoder: enc, rect: { left: 0, top: 0, w: 1920, h: 1080 }, fps: 30, kbps: 2000, maxWidth: 640, hevcWidth: 640 });
+        argv = [...src, ...args.slice(input[1])];
+      }
+      const r = spawnSync(bin, argv, { maxBuffer: 50_000_000 });
+      assert(r.status === 0, `ffmpeg failed: ${String(r.stderr)}`);
+      const aus = [];
+      createFlvDemuxer((au) => aus.push(au)).push(r.stdout);
+      eq(aus.length, 90, "one AU per frame");
+      eq(aus.map((a, n) => (a.key ? n : -1)).filter((n) => n >= 0), [0, 30, 60], "keyframe every 1 s");
+      assert(aus.filter((a) => a.key).every((a) => a.config), "every keyframe carries VPS/SPS/PPS");
+      // Join mid-stream at the 2nd keyframe: must decode on its own.
+      const tail = Buffer.concat(aus.slice(30).map((a) => a.data));
+      const dec = spawnSync(bin, ["-hide_banner", "-loglevel", "error", "-f", "hevc", "-i", "pipe:0", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"], { input: tail, maxBuffer: 50_000_000 });
+      assert(dec.status === 0 && !String(dec.stderr).trim(), `decode errors: ${String(dec.stderr)}`);
+      eq(dec.stdout.length, 640 * 360 * 60, "60 frames of 640x360");
+    });
+  }
 }
 
 // ---- DXGI output query (Windows only, smoke) ------------------------------

@@ -28,7 +28,7 @@ function SoundCard() {
 function videoNote(v, t) {
   if (!v.supported) return t("Aplikasi di HP ini perlu diperbarui");
   if (v.pref && !v.active && v.reason) return t("Kembali ke JPEG: {reason}", { reason: t(v.reason) });
-  return t("Lebih hemat data dari JPEG");
+  return t("Sekarang memakai {codec}", { codec: !v.active ? "JPEG" : v.codec === "hevc" ? "HEVC" : "H.264" });
 }
 
 function QualityCards() {
@@ -68,7 +68,7 @@ function QualityCards() {
           <Stepper label={t("Frame per detik")} text={view.fpsText} onDown={step(view.fpsDown, setFps)} onUp={step(view.fpsUp, setFps)} />
         </Row>
         <SwitchRow
-          title="Video H.264"
+          title={t("Video hemat data")}
           note={videoNote(video, t)}
           warn={!!video.reason && video.pref && !video.active}
           on={video.pref && video.supported}

@@ -1,7 +1,7 @@
 /**
- * H.264 layer for the viewer canvas (beta). Lives inside the same camera
+ * H.264 / HEVC layer for the viewer canvas. Lives inside the same camera
  * transform as the JPEG ScreenView, on top of it, filling the whole-monitor
- * canvas (the H.264 stream is always the full monitor; Look zoom just scales).
+ * canvas (the video stream is always the full monitor; Look zoom just scales).
  *
  * The native view is mounted whenever the preference is on (so its Surface
  * is ready before the first keyframe), but stays invisible until the agent
@@ -12,16 +12,17 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { VideoSurface, pushAU, resetDecoder, videoSupported } from "../modules/pcremote-video";
-import { claimVideo, releaseVideo, useVideo, videoFailed } from "./video";
+import { claimVideo, hevcWanted, releaseVideo, useVideo, videoFailed } from "./video";
+import { createFirstFrameWatch } from "./videoproto";
 
 let nextStreamId = 1;
 
 /**
  * Props:
- *  enabled   false for the Cam source (H.264 is screen only)
+ *  enabled   false for the Cam source (video is screen only)
  *  onPacket  ({w, h, cx, cy, key, bytes}) per access unit: cursor, stall
  *            watchdog and byte meters in the viewer
- *  onActive  (bool) H.264 visible / JPEG back
+ *  onActive  (bool) video visible / JPEG back
  */
 function VideoLayer({ enabled = true, onPacket, onActive }) {
   const v = useVideo();
@@ -34,13 +35,23 @@ function VideoLayer({ enabled = true, onPacket, onActive }) {
   const [rendered, setRendered] = useState(false);
   // Decoder errors since the last rendered frame; 3 in a row = give up.
   const errorsRef = useRef(0);
+  const codecRef = useRef("h264"); // of the last packet given to the decoder
+  const watchRef = useRef(null);
+  if (!watchRef.current) watchRef.current = createFirstFrameWatch();
   const handlerRef = useRef(null);
   if (!handlerRef.current) {
     const t0 = Date.now();
     handlerRef.current = (pkt) => {
       if (!pkt?.data?.length) return;
-      const ptsUs = (Date.now() - t0) * 1000;
-      pushAU(idRef.current, pkt.data, ptsUs, pkt.key);
+      // Still on the way from before this phone went back to H.264.
+      if (pkt.codec === "hevc" && !hevcWanted()) return;
+      const now = Date.now();
+      if (pkt.codec !== codecRef.current) {
+        codecRef.current = pkt.codec;
+        errorsRef.current = 0;
+      }
+      const queued = pushAU(idRef.current, pkt.data, (now - t0) * 1000, pkt.key, pkt.codec);
+      if (queued && watchRef.current.packet(pkt, now)) videoFailed("", "hevc");
       try {
         onPacketRef.current?.({ w: pkt.w, h: pkt.h, cx: pkt.cx, cy: pkt.cy, key: pkt.key, bytes: pkt.data.length });
       } catch {
@@ -64,6 +75,7 @@ function VideoLayer({ enabled = true, onPacket, onActive }) {
   useEffect(() => {
     if (!v.active) {
       setRendered(false);
+      watchRef.current.restart();
       resetDecoder(idRef.current);
     }
   }, [v.active]);
@@ -77,13 +89,15 @@ function VideoLayer({ enabled = true, onPacket, onActive }) {
     const type = e?.nativeEvent?.type;
     if (type === "first") {
       errorsRef.current = 0;
+      watchRef.current.shown();
       setRendered(true);
     } else if (type === "error") {
       setRendered(false);
+      watchRef.current.restart();
       errorsRef.current += 1;
       if (errorsRef.current >= 3) {
         errorsRef.current = 0;
-        videoFailed(`Dekoder video di HP gagal: ${String(e?.nativeEvent?.message || "").slice(0, 80)}`);
+        videoFailed(`Dekoder video di HP gagal: ${String(e?.nativeEvent?.message || "").slice(0, 80)}`, codecRef.current);
       }
     }
   }, []);

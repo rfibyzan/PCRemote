@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Minimal static ffmpeg.exe for PC Remote, cross-compiled on Linux (mingw-w64).
 # Only what runtime/agent uses:
-#   screen : ddagrab (lavfi) / gdigrab -> hwdownload,format,scale -> H.264 -> FLV on stdout
-#   encoder: h264_nvenc, h264_qsv (libvpl), h264_amf, libx264 (fallback)
+#   screen : ddagrab (lavfi) / gdigrab -> hwdownload,format,scale -> H.264/HEVC -> FLV on stdout
+#   encoder: hevc_nvenc, hevc_qsv, h264_nvenc, h264_qsv (libvpl), h264_amf, libx264 (fallback)
 #   probe  : lavfi color -> encoder -> null
 #   webcam : dshow -> scale -> mjpeg -> image2pipe
 #   sound  : s16le on stdin -> libopus -> Ogg on stdout
@@ -101,7 +101,7 @@ cd "ffmpeg-$FFMPEG_VER"
   --enable-avdevice --enable-avfilter --enable-swscale \
   --enable-w32threads --enable-d3d11va --enable-dxva2 \
   --enable-ffnvcodec --enable-nvenc --enable-amf --enable-libvpl --enable-libx264 --enable-libopus \
-  --enable-encoder=h264_nvenc,h264_amf,h264_qsv,libx264,mjpeg,rawvideo,wrapped_avframe,libopus \
+  --enable-encoder=hevc_nvenc,hevc_qsv,h264_nvenc,h264_amf,h264_qsv,libx264,mjpeg,rawvideo,wrapped_avframe,libopus \
   --enable-decoder=mjpeg,rawvideo,wrapped_avframe,bmp,pcm_s16le \
   --enable-demuxer=pcm_s16le \
   --enable-parser=h264,hevc,mjpeg \

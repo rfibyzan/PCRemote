@@ -200,7 +200,7 @@ export const msg = {
   clipboard: (s) => (s != null ? { t: "clipboard", s } : { t: "clipboard" }),
   gamepad: (state) => ({ t: "gamepad", state }),
   gamepadEnd: () => ({ t: "gamepadEnd" }),
-  // Opt-in H.264 stream (beta): p = {fps, kbps, width}. Old agents ignore it.
+  // H.264 / HEVC stream: p = videoParams() of videoproto.js.
   video: (on, p) => (on ? { t: "video", on: true, ...(p || {}) } : { t: "video", on: false }),
 };
 
