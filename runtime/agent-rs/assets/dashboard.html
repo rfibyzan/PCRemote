@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PC Remote</title><link rel="icon" href="/favicon.ico">
+<style>
+  /* shadcn zinc dark, 2026-12-06 (same tokens as mobile/src/components.js) */
+  :root { --bg:#09090b; --card:#09090b; --row:#27272a; --line:#27272a; --txt:#fafafa; --mut:#a1a1aa; --dim:#71717a; --pri:#fafafa; --onpri:#18181b; --grn:#22c55e; --warn:#facc15; --red:#ef4444; --redbg:#7f1d1d; }
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  html, body { margin:0; min-height:100%; background:var(--bg); overflow-x:hidden; }
+  body { font-family: -apple-system, "SF Pro Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color:var(--txt); padding:40px 20px 32px; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:920px; margin:0 auto; }
+  .head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:24px; }
+  h1 { margin:0; font-size:34px; font-weight:700; letter-spacing:-.5px; }
+  h1 small { color:var(--mut); font-size:17px; font-weight:500; margin-left:10px; letter-spacing:0; }
+  .phones { display:inline-flex; align-items:center; gap:8px; background:transparent; border:1px solid var(--line); color:var(--txt); border-radius:999px; padding:7px 15px; font-size:15px; font-weight:500; }
+  .update { display:flex; align-items:center; justify-content:space-between; gap:12px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 17px; font-size:16px; font-weight:500; margin:0 0 24px; }
+  .update a { color:var(--txt); text-decoration:none; white-space:nowrap; }
+  .update a:hover { text-decoration:underline; }
+  .update .acts { display:flex; align-items:center; gap:14px; }
+  .update .msg { display:flex; flex-direction:column; gap:3px; }
+  .update .msg small { font-size:13px; font-weight:400; color:var(--mut); }
+  .update.ok { background:rgba(34,197,94,.1); border-color:rgba(34,197,94,.4); }
+  .update.bad { background:rgba(239,68,68,.1); border-color:rgba(239,68,68,.4); }
+  .sec { display:flex; justify-content:space-between; align-items:baseline; margin:0 16px 8px; color:var(--mut); font-size:13px; font-weight:500; text-transform:uppercase; letter-spacing:.3px; }
+  .sec .new { color:var(--txt); font-size:12px; font-weight:700; }
+  .group { background:var(--card); border:1px solid var(--line); border-radius:12px; margin-bottom:30px; overflow:hidden; }
+  .row { display:flex; align-items:center; gap:14px; padding:12px 20px; min-height:56px; position:relative; }
+  .group > .row + .row, .group > .row + details, .group > details + details, .group > details + .row { border-top:1px solid var(--line); margin-left:18px; }
+  .group > .row + .row, .group > details + .row { padding-left:2px; }
+  .group > .row + details > summary, .group > details + details > summary { padding-left:2px; }
+  .row .main { flex:1; min-width:0; }
+  .t { font-size:17px; font-weight:500; }
+  .s { color:var(--mut); font-size:14px; margin-top:3px; }
+  .err { color:var(--red); font-size:13px; margin-top:4px; }
+  .pair { display:flex; gap:28px; align-items:center; padding:22px 24px 24px; }
+  .pair .left { flex:1 1 auto; min-width:0; }
+  .label { color:var(--mut); font-size:15px; font-weight:500; margin:0 0 6px; }
+  .coderow { display:flex; align-items:center; gap:20px; flex-wrap:wrap; margin:0 0 14px; }
+  .code { font-family: "Cascadia Mono", "SF Mono", ui-monospace, Consolas, monospace; font-size:46px; font-weight:700; letter-spacing:4px; margin:0; white-space:nowrap; }
+  .cap { color:var(--mut); font-size:16px; line-height:1.5; margin:0 0 20px; }
+  .chips { display:flex; gap:10px; flex-wrap:wrap; }
+  .chip { display:inline-flex; align-items:center; gap:8px; background:var(--row); border-radius:999px; padding:8px 14px; font-size:15px; font-weight:500; }
+  .chip .v { color:var(--mut); }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--warn); flex:0 0 auto; }
+  .dot.on { background:var(--grn); }
+  .dot.off { background:var(--dim); }
+  .qr { width:200px; height:200px; flex:0 0 200px; background:#fafafa; border-radius:12px; padding:10px; }
+  .qr svg { width:100%; height:100%; display:block; }
+  .qr-off { display:flex; align-items:center; justify-content:center; background:var(--row); color:var(--mut); font-size:13px; text-align:center; }
+  /* outline = default; .pri = the one white action; .red = destructive */
+  button { background:transparent; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:6px 13px; font-weight:500; cursor:pointer; font-size:15px; font-family:inherit; white-space:nowrap; }
+  button:hover { background:var(--row); }
+  button:disabled { opacity:.5; cursor:default; background:transparent; }
+  button.pri { background:var(--pri); color:var(--onpri); border-color:var(--pri); }
+  button.pri:hover { background:#e4e4e7; border-color:#e4e4e7; }
+  button.red { background:var(--redbg); color:#fafafa; border-color:var(--redbg); }
+  button.red:hover { background:#991b1b; border-color:#991b1b; }
+  button.done { background:rgba(34,197,94,.14); color:var(--grn); border-color:transparent; }
+  .acts { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+  .ico { width:40px; height:40px; flex:0 0 40px; border-radius:8px; background:transparent; border:1px solid var(--line); color:var(--txt); display:flex; align-items:center; justify-content:center; }
+  .ico.off { color:var(--mut); }
+  .ico svg { width:16px; height:22px; }
+  .meta { color:var(--mut); font-size:14px; margin-top:4px; overflow:hidden; text-overflow:ellipsis; }
+  .name { font-size:17px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tag { display:inline-block; background:var(--row); color:var(--txt); border-radius:6px; padding:1px 8px; font-size:13px; font-weight:500; margin-right:8px; }
+  .tag.bad { background:rgba(239,68,68,.14); color:var(--red); }
+  .empty { color:var(--mut); font-size:15px; padding:18px 20px; }
+  details > summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:12px; padding:16px 20px; font-size:17px; }
+  details > summary::-webkit-details-marker { display:none; }
+  details > summary .main { flex:1; }
+  details > summary .cnt { color:var(--mut); }
+  details > summary .chev { color:var(--mut); transition:transform .15s; }
+  details[open] > summary .chev { transform:rotate(90deg); }
+  details > summary:hover { background:rgba(39,39,42,.5); }
+  .sub { border-top:1px solid var(--line); }
+  .sub .row + .row { border-top:1px solid var(--line); }
+  .log { padding:10px 20px 14px; max-height:240px; overflow:auto; font-family: "Cascadia Mono", "SF Mono", ui-monospace, Consolas, monospace; font-size:12px; border-top:1px solid var(--line); }
+  .log div { padding:3px 0; color:var(--txt); }
+  .log .warn { color:var(--warn); }
+  .log .ok { color:var(--grn); }
+  .log time { color:var(--mut); margin-right:10px; }
+  .muted { color:var(--mut); }
+  .switch { position:relative; width:52px; height:30px; flex:0 0 52px; }
+  .switch input { position:absolute; opacity:0; width:100%; height:100%; margin:0; cursor:pointer; z-index:1; }
+  .switch .tr { position:absolute; inset:0; border-radius:15px; background:var(--row); transition:background .15s; }
+  .switch .tr::after { content:""; position:absolute; top:2px; left:2px; width:26px; height:26px; border-radius:50%; background:var(--txt); transition:transform .15s, background .15s; }
+  .switch input:checked + .tr { background:var(--pri); }
+  .switch input:checked + .tr::after { background:var(--onpri); }
+  .switch input:checked + .tr::after { transform:translateX(22px); }
+  .switch input:disabled { cursor:default; }
+  .switch input:disabled + .tr { opacity:.45; }
+  .switch input:focus-visible + .tr { outline:2px solid var(--mut); outline-offset:2px; }
+  .group.danger { border-color:var(--redbg); }
+  .danger .t { color:var(--red); }
+  .credit { text-align:center; margin:4px 0 0; color:var(--mut); font-size:13px; }
+  .credit a { color:var(--mut); text-decoration:none; }
+  .credit a:hover { color:var(--txt); }
+  code { color:var(--txt); }
+  @media (max-width: 680px) {
+    body { padding:24px 12px; }
+    h1 { font-size:28px; }
+    .pair { flex-direction:column; align-items:flex-start; }
+    .qr { align-self:center; }
+    .code { font-size:38px; }
+    .row.dev { flex-wrap:wrap; }
+    .row.dev .acts { width:100%; justify-content:flex-start; padding-left:54px; }
+  }
+</style></head>
+<body><div class="wrap">
+  <div class="head"><h1>PC Remote<small>{{name}}</small></h1><span class="phones"><span class="dot {{count_dot}}" id="count-dot"></span><span id="count">{{count}} HP terhubung</span></span></div>
+  {{banner}}
+
+  <div class="sec">Pasangkan HP</div>
+  <div class="group pair">
+    <div class="left">
+      <p class="label">Kode pairing</p>
+      <div class="coderow">
+        <p class="code" id="code">{{code}}</p>
+        <button id="copy" type="button" title="Salin kode">Salin</button>
+      </div>
+      <p class="cap">Masukkan sekali di HP, atau scan QR.<br>Kode tetap sama setelah restart.</p>
+      <div class="chips">
+        {{chip_lan}}
+        {{chip_net}}
+        {{chip_mon}}
+      </div>
+    </div>
+    {{qr}}
+  </div>
+
+  <div class="sec">Mulai otomatis</div>
+  <div class="group">
+    <div class="row">
+      <div class="main">
+        <div class="t">Jalankan PC Remote saat Windows menyala</div>
+        <div class="s">Muncul juga di Task Manager › Startup · tanpa prompt UAC</div>
+        <div class="err" id="autoErr" hidden></div>
+      </div>
+      <label class="switch"><input type="checkbox" id="auto" role="switch" aria-label="Jalankan PC Remote saat Windows menyala" disabled><span class="tr"></span></label>
+    </div>
+  </div>
+
+  <div class="sec">HP terhubung</div>
+  <div class="group" id="online"></div>
+
+  <div class="sec">Lainnya</div>
+  <div class="group">
+    <details id="recentBox"><summary><span class="main">HP sebelumnya</span><span class="cnt" id="recentN">0</span><span class="chev">›</span></summary><div class="sub" id="recent"></div></details>
+    <details id="logBox"><summary><span class="main">Log koneksi</span><span class="chev">›</span></summary><div class="log" id="log"></div></details>
+  </div>
+
+  <div class="sec">Agent</div>
+  <div class="group">
+    <div class="row">
+      <div class="main">
+        <div class="t">Mulai ulang agent</div>
+        <div class="s" id="restartSub">{{restart_text}}</div>
+      </div>
+      <button type="button" id="restart"{{restart_off}}>Mulai ulang</button>
+    </div>
+    <div class="row">
+      <div class="main">
+        <div class="t">Pembaruan</div>
+        <div class="s" id="checkSub">{{check_text}}</div>
+      </div>
+      <button type="button" id="checkUpd"{{check_off}}>Cek sekarang</button>
+    </div>
+  </div>
+
+  <div class="sec">Keamanan</div>
+  <div class="group danger">
+    <div class="row">
+      <div class="main">
+        <div class="t">Buat kode kunci baru</div>
+        <div class="s">Semua HP yang sudah dipasangkan harus pairing ulang</div>
+      </div>
+      <button class="red" type="button" id="revoke">Buat ulang</button>
+    </div>
+  </div>
+
+  <p class="credit"><a href="{{url}}" target="_blank" rel="noopener">{{credit}}</a></p>
+</div>
+<script>
+(function(){
+  var LINK = { wifi: "Wi-Fi", internet: "Internet", usb: "USB", tailscale: "Tailscale" };
+  var PHONE = '<svg viewBox="0 0 16 22" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="1.5" y="1" width="13" height="20" rx="3"/><path d="M6 17.5h4"/></svg>';
+  var codeText = {{code_json}};
+  var autoBusy = false;
+  function esc(v){ return String(v == null ? "" : v).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function ago(ts, now){
+    if (!ts) return "";
+    var s = Math.max(0, Math.round((now - ts) / 1000));
+    if (s < 60) return s + " detik";
+    if (s < 3600) return Math.floor(s / 60) + " menit";
+    if (s < 86400) return Math.floor(s / 3600) + " jam";
+    return Math.floor(s / 86400) + " hari";
+  }
+  function clock(ts){ var d = new Date(ts); return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
+  function post(path, body){
+    return fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-PCRemote": "1" }, body: JSON.stringify(body || {}) })
+      .then(function(r){ return r.json(); });
+  }
+  function act(action, id, name){
+    if (action === "block" && !confirm("Blokir " + name + "? HP ini tidak bisa konek sampai dibuka blokirnya.")) return;
+    if (action === "forget" && !confirm("Hapus " + name + " dari daftar?")) return;
+    post("/api/device/" + action, { id: id }).then(refresh, refresh);
+  }
+  function btn(action, d, label, cls){
+    return '<button type="button" class="' + (cls || "") + '" data-act="' + action + '" data-id="' + esc(d.id) + '" data-name="' + esc(d.name) + '">' + label + '</button>';
+  }
+  document.addEventListener("click", function(e){
+    var b = e.target.closest ? e.target.closest("button[data-act]") : null;
+    if (b) act(b.getAttribute("data-act"), b.getAttribute("data-id"), b.getAttribute("data-name"));
+  });
+  function meta(d){
+    return [d.model && String(d.name).indexOf(d.model) < 0 ? d.model : "", d.os, d.app ? "app " + d.app : ""].filter(Boolean).map(esc).join(" · ");
+  }
+  function renderAuto(a){
+    var box = document.getElementById("auto"), err = document.getElementById("autoErr");
+    if (!box || autoBusy || !a) return;
+    box.checked = Boolean(a.on);
+    box.disabled = !a.available;
+    if (err.getAttribute("data-sticky") === "1") return;
+    var why = a.on ? (a.note || "") : (a.reason || "");
+    err.textContent = why; err.hidden = !why; err.className = a.available ? "s" : "err";
+  }
+  function render(st){
+    var n = st.phones.length;
+    document.getElementById("count").textContent = n + " HP terhubung";
+    document.getElementById("count-dot").className = "dot " + (n ? "on" : "off");
+    setChip("lan", st.lan, "siap", "belum ada jaringan");
+    setChip("net", st.internet, "siap", st.tunnel ? "menunggu Cloudflare…" : "menyiapkan…");
+    renderAuto(st.autostart);
+    var on = st.phones.map(function(p){
+      return '<div class="row dev"><div class="ico">' + PHONE + '</div><div class="main"><div class="name">' + esc(p.name) + '</div><div class="meta"><span class="tag">' + esc(LINK[p.link] || p.link) + '</span>' +
+        (p.ip && p.link !== "internet" ? esc(p.ip) + ' · ' : '') + ago(p.since, st.now) + (meta(p) ? ' · ' + meta(p) : '') + '</div></div>' +
+        '<div class="acts">' + btn("kick", p, "Putuskan") + btn("block", p, "Blokir", "red") + '</div></div>';
+    }).join("");
+    document.getElementById("online").innerHTML = on || '<div class="empty">Belum ada HP terhubung. Buka aplikasi dan scan QR.</div>';
+    document.getElementById("recentN").textContent = st.recent.length;
+    document.getElementById("recent").innerHTML = st.recent.map(function(d){
+      return '<div class="row dev"><div class="ico off">' + PHONE + '</div><div class="main"><div class="name">' + esc(d.name) + '</div><div class="meta">' +
+        (d.blocked ? '<span class="tag bad">Diblokir</span>' : '') + '<span class="tag">' + esc(LINK[d.lastLink] || d.lastLink || "?") + '</span>terakhir ' + ago(d.lastSeen, st.now) + ' lalu' + (meta(d) ? ' · ' + meta(d) : '') + '</div></div>' +
+        '<div class="acts">' + (d.blocked ? btn("unblock", d, "Buka blokir") : btn("block", d, "Blokir", "red")) + btn("forget", d, "Hapus") + '</div></div>';
+    }).join("") || '<div class="empty">Belum ada.</div>';
+    document.getElementById("log").innerHTML = st.log.map(function(l){
+      return '<div class="' + esc(l.kind) + '"><time>' + clock(l.ts) + '</time>' + esc(l.text) + '</div>';
+    }).join("") || '<div class="muted">Kosong.</div>';
+  }
+  function setChip(id, ok, a, b){
+    var el = document.getElementById(id), dot = document.getElementById(id + "-dot");
+    if (!el) return;
+    el.textContent = ok ? a : b; dot.className = "dot" + (ok ? " on" : "");
+  }
+  document.getElementById("restart").onclick = function(){
+    var btn = this, sub = document.getElementById("restartSub");
+    btn.disabled = true; btn.textContent = "Memulai ulang…";
+    sub.textContent = "Agent berhenti, lalu dijalankan lagi…";
+    post("/api/restart", {}).then(function(r){
+      if (r && r.ok === false) { sub.textContent = "Gagal: " + (r.error || "tidak diketahui"); btn.disabled = false; btn.textContent = "Mulai ulang"; return; }
+      var tries = 0, wasDown = false;
+      var poll = setInterval(function(){
+        tries++;
+        fetch("/health", { cache: "no-store" }).then(function(x){ return x.json(); }).then(function(h){
+          if (h && h.ok && (wasDown || tries > 6)) { clearInterval(poll); location.reload(); }
+        }, function(){ wasDown = true; });
+        if (tries > 60) { clearInterval(poll); sub.textContent = "Agent belum kembali. Cek ikon PC Remote di tray."; }
+      }, 1000);
+    }, function(){ sub.textContent = "Gagal menghubungi agent"; btn.disabled = false; btn.textContent = "Mulai ulang"; });
+  };
+  var checkBtn = document.getElementById("checkUpd");
+  checkBtn.onclick = function(){
+    var sub = document.getElementById("checkSub");
+    checkBtn.disabled = true; checkBtn.textContent = "Mengecek…";
+    post("/api/update/check", {}).then(function(r){
+      if (r && r.update) { location.reload(); return; }
+      sub.textContent = (r && r.text) || "Gagal mengecek";
+      checkBtn.disabled = false; checkBtn.textContent = "Cek sekarang";
+    }, function(){ sub.textContent = "Gagal menghubungi agent"; checkBtn.disabled = false; checkBtn.textContent = "Cek sekarang"; });
+  };
+  var updBtn = document.getElementById("doUpdate");
+  if (updBtn) updBtn.onclick = function(){
+    var sub = document.getElementById("updateSub");
+    if (!confirm("Perbarui PC Remote ke " + updBtn.getAttribute("data-tag") + "?\nHP akan terputus sebentar, lalu tersambung lagi otomatis.")) return;
+    updBtn.disabled = true; updBtn.textContent = "Memperbarui…";
+    post("/api/update", {}).then(function(r){
+      if (r && r.ok === false) { sub.textContent = "Gagal: " + (r.error || "tidak diketahui"); updBtn.disabled = false; updBtn.textContent = "Perbarui sekarang"; return; }
+      var wasDown = false, tries = 0;
+      var poll = setInterval(function(){
+        tries++;
+        if (!wasDown) {
+          fetch("/api/update/status", { cache: "no-store" }).then(function(x){ return x.json(); }).then(function(j){
+            if (j && j.text) sub.textContent = j.text;
+            if (j && j.phase === "error") { clearInterval(poll); updBtn.disabled = false; updBtn.textContent = "Coba lagi"; }
+          }, function(){ wasDown = true; sub.textContent = "Memasang, PC Remote akan mulai ulang…"; });
+        } else {
+          fetch("/health", { cache: "no-store" }).then(function(x){ return x.json(); }).then(function(h){
+            if (h && h.ok) { clearInterval(poll); location.reload(); }
+          }, function(){});
+        }
+        if (tries > 900) { clearInterval(poll); sub.textContent = "PC Remote belum kembali. Buka lagi PCRemote.exe, lihat update.log di folder PC Remote."; }
+      }, 1000);
+    }, function(){ sub.textContent = "Gagal menghubungi agent"; updBtn.disabled = false; updBtn.textContent = "Perbarui sekarang"; });
+  };
+  function refresh(){
+    fetch("/api/state", { cache: "no-store" }).then(function(r){ return r.json(); }).then(render).catch(function(){});
+  }
+  document.getElementById("auto").onchange = function(){
+    var box = this, want = box.checked, err = document.getElementById("autoErr");
+    autoBusy = true; box.disabled = true;
+    err.hidden = true; err.removeAttribute("data-sticky");
+    post("/api/autostart", { on: want }).then(function(r){
+      autoBusy = false;
+      if (!r || r.ok === false) {
+        err.textContent = "Gagal: " + ((r && r.error) || "tidak diketahui"); err.className = "err"; err.hidden = false; err.setAttribute("data-sticky", "1");
+      }
+      renderAuto(r && r.autostart ? r.autostart : { available: true, on: !want });
+    }, function(){
+      autoBusy = false;
+      err.textContent = "Gagal menghubungi agent"; err.className = "err"; err.hidden = false; err.setAttribute("data-sticky", "1");
+      box.checked = !want; box.disabled = false;
+    });
+  };
+  document.getElementById("copy").onclick = function(){
+    var b = this;
+    function done(){ b.textContent = "Tersalin ✓"; b.classList.add("done"); setTimeout(function(){ b.textContent = "Salin"; b.classList.remove("done"); }, 1500); }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(codeText).then(done, fallback); else fallback();
+    function fallback(){
+      var t = document.createElement("textarea"); t.value = codeText; document.body.appendChild(t); t.select();
+      try { document.execCommand("copy"); done(); } catch (e) { prompt("Salin kode:", codeText); }
+      document.body.removeChild(t);
+    }
+  };
+  document.getElementById("revoke").onclick = function(){
+    if (!confirm("Semua HP harus pairing ulang dengan kode baru. Lanjutkan?")) return;
+    post("/revoke").then(function(){ location.reload(); }, function(){ location.reload(); });
+  };
+  render({{state}});
+  setInterval(refresh, 2000);
+})();
+</script>
+</body></html>

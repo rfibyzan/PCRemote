@@ -1,6 +1,6 @@
 // DashTheme.cs: colours, fonts and shape helpers for the native dashboard
 // (NativeDash.cs, DashControls.cs). Same shadcn zinc dark tokens as the phone
-// app and the HTML dashboard in runtime/agent/src/index.js.
+// app and the HTML dashboard in runtime/agent-rs/assets/dashboard.html.
 //
 // Fonts are sized in device pixels, not points, so a control looks the same
 // on screen and in Control.DrawToBitmap at any scale: Ui(pt, ...) returns a

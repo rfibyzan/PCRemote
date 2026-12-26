@@ -52,6 +52,34 @@ jobs:
           name: ffmpeg-min
           path: tools/ffmpeg/out/ffmpeg.exe
 
+  # The PC agent (Rust). tests/golden.json holds the answers of the old Node agent.
+  agent-rust:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: runtime/agent-rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            runtime/agent-rs/target
+          key: agent-rs-${{ hashFiles('runtime/agent-rs/Cargo.lock') }}
+      - run: cargo test --locked
+      - name: Build pcremote-agent.exe
+        run: .\build.bat
+      - name: It starts and answers
+        shell: pwsh
+        run: |
+          $env:PCREMOTE_DEV = "1"; $env:PCREMOTE_PORT = "18790"; $env:PCREMOTE_LOCK = "$env:RUNNER_TEMP\lock.json"
+          $p = Start-Process ..\agent\pcremote-agent.exe -PassThru
+          $h = Invoke-RestMethod http://127.0.0.1:18790/health -MaximumRetryCount 20 -RetryIntervalSec 1
+          Stop-Process -Id $p.Id
+          $h | ConvertTo-Json -Depth 4
+          if (-not $h.ok) { throw "no answer" }
+
+  # The Node agent that the Rust one was measured against, and the launcher.
   agent:
     runs-on: windows-latest
     needs: ffmpeg
@@ -81,7 +109,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Note "ffmpeg -filters exit $LASTEXITCODE : $($filters.Substring(0, [Math]::Min(300, $filters.Length)))" }
           foreach ($x in "ddagrab","hwdownload","scale","color") { if ($filters -notmatch "\b$x\b") { Note "filter $x missing" } }
           $enc = (& $f -hide_banner -encoders 2>&1) -join "`n"
-          foreach ($x in "h264_nvenc","h264_qsv","h264_amf","libx264","mjpeg") { if ($enc -notmatch "\b$x\b") { Note "encoder $x missing" } }
+          foreach ($x in "hevc_nvenc","hevc_qsv","h264_nvenc","h264_qsv","h264_amf","libx264","mjpeg") { if ($enc -notmatch "\b$x\b") { Note "encoder $x missing" } }
           $dev = (& $f -hide_banner -devices 2>&1) -join "`n"
           foreach ($x in "gdigrab","dshow","lavfi") { if ($dev -notmatch "\b$x\b") { Note "device $x missing" } }
           # Same probe as buildProbeArgs("libx264") + FLV framing
@@ -158,3 +186,4 @@ jobs:
       - run: node src/tunnelpool_test.js
       - run: node src/devices_test.js
       - run: node src/video_test.js
+      - run: node src/videomgr_test.js

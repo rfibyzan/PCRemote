@@ -1,6 +1,6 @@
 // NativeDash.cs: the native (WinForms) dashboard page shown in DashForm.Content
 // instead of the WebView2 HTML dashboard. Same functions and texts as the HTML
-// dashboard in runtime/agent/src/index.js; layout from the mockup
+// dashboard in runtime/agent-rs/assets/dashboard.html; layout from the mockup
 // (docs/mockups/redesign-shadcn.png, middle frame): header, update banner,
 // "Pasangkan HP" card, then two columns (HP terhubung + Log | Pengaturan +
 // Buat kode pairing baru) or one column below 860 px of content width.

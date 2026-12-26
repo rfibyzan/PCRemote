@@ -1,6 +1,6 @@
 # apply-update.ps1: second half of the dashboard's "Perbarui sekarang".
-# src/updater.js downloads and unpacks the release into -Stage, copies this
-# script next to it, starts it detached and then exits with code 0 (so
+# The agent (agent-rs/src/update.rs) downloads and unpacks the release into -Stage,
+# copies this script next to it, starts it and then exits with code 0 (so
 # PCRemote.exe / start.bat close instead of restarting the agent).
 #
 # Here, with nothing of PC Remote running any more:
@@ -65,7 +65,7 @@ $movedAgent = $false
 $movedExe = $false
 $ok = $false
 try {
-  if (-not (Test-Path -LiteralPath (Join-Path $newAgent "src\index.js"))) { throw "Paket pembaruan tidak lengkap" }
+  if (-not (Test-Path -LiteralPath (Join-Path $newAgent "pcremote-agent.exe"))) { throw "Paket pembaruan tidak lengkap" }
   # 2. Keep the current version as a backup (one level).
   if (Test-Path -LiteralPath $bak) { Retry { Remove-Item -LiteralPath $bak -Recurse -Force } "Hapus agent.old" }
   Retry { Move-Item -LiteralPath $agent -Destination $bak } "Pindah runtime\agent"
@@ -83,12 +83,15 @@ try {
     $src = Join-Path $Stage $f
     if (Test-Path -LiteralPath $src) { try { Copy-Item -LiteralPath $src -Destination (Join-Path $Root $f) -Force } catch { Log "Lewati ${f}: $($_.Exception.Message)" } }
   }
-  foreach ($f in @("node.exe", "cloudflared.exe", "ffmpeg.exe")) {
+  foreach ($f in @("cloudflared.exe", "ffmpeg.exe")) {
     $src = Join-Path $Stage "runtime\$f"
     if (Test-Path -LiteralPath $src) { Retry { Copy-Item -LiteralPath $src -Destination (Join-Path $runtime $f) -Force } "Salin $f" }
   }
-  if (-not (Test-Path -LiteralPath (Join-Path $agent "src\index.js"))) { throw "index.js tidak ada setelah disalin" }
+  if (-not (Test-Path -LiteralPath (Join-Path $agent "pcremote-agent.exe"))) { throw "pcremote-agent.exe tidak ada setelah disalin" }
   $ok = $true
+  # Up to 1.7 the agent ran on Node. Gone once the version before this one no longer needs it.
+  $node = Join-Path $runtime "node.exe"
+  if ((Test-Path -LiteralPath $node) -and (Test-Path -LiteralPath (Join-Path $bak "pcremote-agent.exe"))) { Remove-Item -LiteralPath $node -Force -ErrorAction SilentlyContinue }
   Log "Berhasil diperbarui ke $Tag"
 } catch {
   Log "GAGAL: $($_.Exception.Message) - mengembalikan versi lama"

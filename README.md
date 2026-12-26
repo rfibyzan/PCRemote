@@ -26,25 +26,23 @@ dua file ini:
 
 | File | Untuk | Isi |
 |---|---|---|
-| `PCRemote-vX.Y.Z-windows.zip` | PC | `PCRemote.exe`, `HOW-TO.txt`, dan folder `runtime` (berisi `node.exe`, `ffmpeg.exe` minimal, agent + dependensinya). `cloudflared.exe` diunduh otomatis saat start pertama. |
+| `PCRemote-vX.Y.Z-windows.zip` | PC | `PCRemote.exe`, `HOW-TO.txt`, dan folder `runtime` (berisi `ffmpeg.exe` minimal dan agent `pcremote-agent.exe`). `cloudflared.exe` diunduh otomatis saat start pertama. |
 | `PCRemote-vX.Y.Z.apk` | HP | Aplikasi Android (tidak lagi ikut di zip PC) |
 
 Tidak perlu memasang Node.js atau apa pun lagi.
 
 **Cara B: dari kode sumber** (kalau belum ada rilis).
 1. Di halaman repo klik **Code › Download ZIP**.
-2. Unduh tiga file ini dan taruh di folder `runtime\`:
+2. Unduh dua file ini dan taruh di folder `runtime\`:
 
    | File | Sumber |
    |---|---|
-   | `runtime\node.exe` | [Node.js LTS](https://nodejs.org) (`node.exe` Windows x64) |
    | `runtime\ffmpeg.exe` | [ffmpeg full build](https://www.gyan.dev/ffmpeg/builds/) (ambil `bin\ffmpeg.exe`) |
    | `runtime\cloudflared.exe` | [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) (Windows amd64, ganti nama jadi `cloudflared.exe`) |
 
-3. Pasang [Node.js LTS](https://nodejs.org) di PC (untuk `npm`), lalu di Command Prompt:
+3. Pasang [Rust](https://rustup.rs) (beserta Visual Studio Build Tools untuk C++), lalu di Command Prompt:
    ```bat
-   cd <folder PCRemote>\runtime\agent
-   npm install
+   <folder PCRemote>\runtime\agent-rs\build.bat
    ```
 4. APK untuk HP: `PCRemote.apk` di folder utama (build rilis terbaru).
 
@@ -62,10 +60,10 @@ PCRemote\
 ├── HOW-TO.txt
 ├── PCRemote.apk
 └── runtime\
-    ├── node.exe
     ├── ffmpeg.exe
     ├── cloudflared.exe
     └── agent\
+        └── pcremote-agent.exe
 ```
 
 ## 4. Jalankan di PC
@@ -109,12 +107,15 @@ coba dengan **Tes kirim**, lalu **Simpan**. Sesudah itu cukup tap tombolnya, mis
 Tahan tombol pintasan untuk **Edit / Geser kiri / Geser kanan / Hapus**.
 
 **Pengaturan disimpan juga di PC.** Agent versi baru menyimpan salinan pengaturan HP di
-`%APPDATA%\PCRemote\settings.json`: pintasan, layout gamepad, kualitas stream, mode video (H.264/JPEG),
+`%APPDATA%\PCRemote\settings.json`: pintasan, layout gamepad, kualitas stream, video hemat data (nyala/mati),
 pengaturan TYPE, scrollbar, serta sematan & riwayat aplikasi. Setelah aplikasi dihapus/diinstal ulang,
 cukup pairing lagi dan semuanya kembali otomatis. Yang paling baru diubah yang dipakai.
 Kode kunci, daftar PC, dan ID HP tetap hanya di HP.
 
 Preset kualitas: Low 2 Mbps/30 fps/720p, Mid 5 Mbps/30 fps/1080p, High 10 Mbps/60 fps/1080p.
+Kalau HP punya dekoder HEVC (H.265) dan PC punya GPU NVIDIA atau Intel yang bisa membuatnya, gambar dikirim
+sebagai HEVC: tetap 1080p mulai 1,5 Mbps, juga saat lewat internet (maksimal 2,5 Mbps). Kalau tidak, dipakai
+H.264, lalu JPEG. Yang sedang dipakai tertulis di pengaturan stream, baris **Video hemat data**.
 
 **Wi-Fi vs data seluler.** Saat satu Wi-Fi dengan PC, aplikasi otomatis memakai jalur lokal (paling cepat).
 Di luar rumah, koneksi lewat tunnel Cloudflare terenkripsi dan dibatasi sekitar 2,5 Mbps.
@@ -158,8 +159,9 @@ PCRemote/
 ├── mobile/          # Expo / React Native Android app (Expo SDK 54)
 │   └── src/         # screens, viewer, connection, protocol, gamepad
 ├── runtime/
-│   ├── agent/       # Node.js PC agent (src/) — input, capture, tunnel
-│   ├── cloudflared.exe / node.exe / ffmpeg.exe  # NOT in git, see below
+│   ├── agent-rs/    # PC agent in Rust (src/): input, capture, video, tunnel
+│   ├── agent/       # what the agent needs at run time, plus the old Node agent (src/)
+│   ├── cloudflared.exe / ffmpeg.exe  # NOT in git, see below
 │   └── agent/ViGEmClient.dll
 ├── launcher/        # PCRemote.exe source (.NET Framework, C# 5)
 ├── PCRemote.apk     # latest release build (local gradle), attached to Releases
@@ -170,7 +172,7 @@ PCRemote/
 
 The easiest way: grab `PCRemote-vX.Y.Z-windows.zip` from
 [GitHub Releases](https://github.com/rfibyzan/PCRemote/releases/latest), unzip, run `PCRemote.exe`. The launcher source is in `launcher/` (rebuild it on Windows with `launcher\build.bat`; CI and releases compile it too).
-It already contains node.exe, ffmpeg.exe and cloudflared.exe. A release build checks for a newer
+It already contains the agent and ffmpeg.exe; cloudflared.exe is downloaded on first start. A release build checks for a newer
 release and shows a banner on the PC dashboard.
 
 To publish one: `git tag v1.2.0 && git push origin v1.2.0` (or Actions → Release → Run workflow).
@@ -183,7 +185,6 @@ Place these next to `runtime/` as in a release folder:
 
 | File | Where to get it |
 |---|---|
-| `runtime/node.exe` | Node.js LTS (https://nodejs.org) |
 | `runtime/ffmpeg.exe` | Minimal build: `bash tools/ffmpeg/build.sh` (mingw-w64), or any full build (https://www.gyan.dev/ffmpeg/builds/) |
 | `runtime/cloudflared.exe` | Optional: the agent downloads it on first start. Manual: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/ |
 
@@ -193,13 +194,20 @@ install [ViGEmBus](https://github.com/ViGEm/ViGEmBus) on the PC for gamepad supp
 ### Run the PC agent
 
 ```bat
-cd runtime\agent
-npm install
-npm start
+runtime\agent-rs\build.bat
+runtime\agent\start.bat
 ```
 
-Open the tray icon → dashboard shows the pair code. Tests: `npm test`
-(unit 37 + live selftest against a running agent).
+Open the tray icon → dashboard shows the pair code. Tests, all beside a running PC Remote
+(own port and pairing code), from `runtime\agent-rs`:
+
+| Command | What it checks |
+|---|---|
+| `cargo test` | Rules, wire formats and state machines; `tests/golden.json` holds the old Node agent's answers |
+| `node tests/selftest.mjs` | The built agent, talked to the way the phone does: picture, video, sound, files, dashboard |
+| `node tests/inputtest.mjs` | Real mouse and keyboard in a window of its own (waits until the PC is idle) |
+| `node tests/nettest.mjs` | Cloudflare tunnel and announcement over the internet |
+| `node tests/updatetest.mjs` | One-click updates in a temporary folder (after `build.bat`) |
 
 ### Run the mobile app
 

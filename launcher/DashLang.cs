@@ -251,7 +251,7 @@ namespace PCRemote
             { "{0} hari", "{0} d" },
             { "terakhir {0} lalu", "last seen {0} ago" },
 
-            // Log (runtime/agent/src/index.js)
+            // Log (runtime/agent-rs/src/client.rs, agent.rs)
             { "Log koneksi", "Connection log" },
             { "Belum ada catatan. HP yang tersambung atau terputus tercatat di sini.", "Nothing logged yet. Phones that connect or disconnect are listed here." },
             { "{0} terhubung via {1}", "{0} connected via {1}" },
@@ -265,6 +265,7 @@ namespace PCRemote
             { "Kode salah dari perangkat via {1}", "Wrong code from a device via {1}" },
             { "Kode salah dari {0} via {1}", "Wrong code from {0} via {1}" },
             { "{0}: H.264 aktif ({1})", "{0}: H.264 on ({1})" },
+            { "{0}: HEVC aktif ({1})", "{0}: HEVC on ({1})" },
             { "Kode baru dibuat, semua HP diputus", "New code created, all phones disconnected" },
             { "Agent dimulai ulang dari dashboard", "Agent restarted from the dashboard" },
             { "Mulai otomatis dinyalakan", "Automatic start turned on" },
@@ -282,7 +283,6 @@ namespace PCRemote
             { "PC Remote terbuka sendiri setelah kamu masuk ke Windows.", "PC Remote opens on its own after you sign in to Windows." },
             { "Belum berubah, coba lagi. Sebab: {t}", "Not changed, try again. Reason: {t}" },
             { "PCRemote.exe tidak ditemukan di folder ini", "PCRemote.exe is not in this folder" },
-            { "Hanya di Windows", "Only on Windows" },
             { "Memeriksa…", "Checking…" },
             { "Dimatikan di Task Manager › Startup", "Turned off in Task Manager › Startup" },
             { "Entri Startup hilang", "The Startup entry is missing" },
@@ -334,11 +334,10 @@ namespace PCRemote
             { "Versi git: perbarui dengan git pull", "Git version: update with git pull" },
             { "Tidak ada versi baru", "There is no new version" },
             { "Rilis ini tidak punya paket Windows", "This release has no Windows package" },
-            { "Hanya untuk Windows", "Windows only" },
             { "apply-update.ps1 tidak ditemukan", "apply-update.ps1 is missing" },
             { "Unduhan gagal (HTTP {0})", "Download failed (HTTP {0})" },
             { "Unduhan tidak lengkap", "Incomplete download" },
-            { "Paket pembaruan tidak berisi runtime\\agent", "The update package has no runtime\\agent" },
+            { "Paket pembaruan tidak berisi agent yang lengkap", "The update package has no complete agent" },
             { "Versi paket ({0}) tidak sama dengan {1}", "The package version ({0}) is not {1}" },
 
             { "{0} di GitHub", "{0} on GitHub" },
